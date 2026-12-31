@@ -1,4 +1,5 @@
 //! Ayarlar (%LOCALAPPDATA%\SestenMetne\ayar.json) ve Windows ile başlama.
+use crate::diller::{self, Dil};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use winreg::{RegKey, enums::HKEY_CURRENT_USER};
@@ -30,17 +31,22 @@ impl Default for Kisayol {
 }
 
 impl Kisayol {
-    /// Sayfadan ya da ayar dosyasından gelen kısayol; kullanılamayacaksa nedeni.
-    pub fn oku(v: &Value) -> Result<Self, &'static str> {
+    fn oku(v: &Value) -> Result<Self, &'static str> {
         let b = |a: &str| v[a].as_bool().unwrap_or(false);
-        let k = Kisayol {
+        Kisayol {
             ctrl: b("ctrl"),
             alt: b("alt"),
             shift: b("shift"),
             win: b("win"),
             tus: v["tus"].as_u64().unwrap_or(0) as u32,
             ad: v["ad"].as_str().unwrap_or("").chars().take(20).collect(),
-        };
+        }
+        .denetle()
+    }
+
+    /// Kullanılamayacak kısayolun nedenini söyler.
+    pub fn denetle(self) -> Result<Self, &'static str> {
+        let k = self;
         let islev = (0x70..=0x87).contains(&k.tus);
         if !(0x08..=0xFE).contains(&k.tus) || k.ad.is_empty() {
             Err("Bu tuş kullanılamıyor.")
@@ -64,17 +70,34 @@ impl Kisayol {
     }
 }
 
-pub fn yukle() -> Kisayol {
-    std::fs::read_to_string(klasor().join("ayar.json"))
-        .ok()
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .and_then(|v| Kisayol::oku(&v["kisayol"]).ok())
-        .unwrap_or_default()
+pub struct Ayar {
+    pub kisayol: Kisayol,
+    pub dil: &'static Dil,
 }
 
-pub fn sakla(k: &Kisayol) -> std::io::Result<()> {
-    std::fs::create_dir_all(klasor())?;
-    std::fs::write(klasor().join("ayar.json"), json!({"kisayol": k.json()}).to_string())
+impl Ayar {
+    /// Okunamayan ya da artık geçersiz olan ayar varsayılana döner.
+    fn oku(v: &Value) -> Self {
+        Ayar {
+            kisayol: Kisayol::oku(&v["kisayol"]).unwrap_or_default(),
+            dil: v["dil"].as_str().and_then(diller::bul).filter(|d| d.kurulu()).unwrap_or_else(diller::turkce),
+        }
+    }
+
+    fn json(&self) -> Value {
+        json!({"kisayol": self.kisayol.json(), "dil": self.dil.kod})
+    }
+
+    pub fn yukle() -> Self {
+        let v = std::fs::read_to_string(klasor().join("ayar.json")).ok().and_then(|s| serde_json::from_str(&s).ok());
+        Self::oku(&v.unwrap_or(Value::Null))
+    }
+
+    pub fn sakla(&self) -> Result<(), String> {
+        std::fs::create_dir_all(klasor())
+            .and_then(|_| std::fs::write(klasor().join("ayar.json"), self.json().to_string()))
+            .map_err(|e| format!("Ayar saklanamadı: {e}"))
+    }
 }
 
 fn komut() -> String {
@@ -104,5 +127,15 @@ mod testler {
         assert!(Kisayol::oku(&json!({"tus": 0x78, "ad": "F9"})).is_ok());
         assert!(Kisayol::oku(&json!({"ctrl": true})).is_err());
         assert!(Kisayol::oku(&Value::Null).is_err());
+    }
+
+    #[test]
+    fn eski_ve_eksik_ayar_varsayilana_doner() {
+        // 1.0 dosyasında dil yoktu.
+        let a = Ayar::oku(&json!({"kisayol": {"ctrl": true, "shift": true, "tus": 0x78, "ad": "F9"}}));
+        assert_eq!((a.kisayol.yazi().as_str(), a.dil.kod), ("Ctrl+Shift+F9", "tr"));
+        assert_eq!(Ayar::oku(&json!({"dil": "yok"})).dil.kod, "tr");
+        let a = Ayar { kisayol: Kisayol::default(), dil: diller::bul("az").unwrap() };
+        assert_eq!(Ayar::oku(&a.json()).dil.kod, "az");
     }
 }

@@ -160,6 +160,8 @@ fn harf_gonder(birimler: &[u16]) -> bool {
 
 struct Yazan {
     hedef: isize,
+    /// Dil kelimeleri boşlukla ayırıyor mu?
+    bosluklu: bool,
     k: Kuyruk,
     bekliyordu: bool,
 }
@@ -198,7 +200,7 @@ impl Yazan {
         if sifre_mi() {
             return bildir(YaziciOlay::Engel("Şifre alanında sesle yazma kapalı."));
         }
-        self.k.on_bosluk = bosluk_gerek(HWND(self.hedef as _));
+        self.k.on_bosluk = self.bosluklu && bosluk_gerek(HWND(self.hedef as _));
         loop {
             match al.recv_timeout(Duration::from_millis(150)) {
                 Ok(Is::Metin(m)) => self.k.ekle(&m),
@@ -223,9 +225,9 @@ impl Yazan {
 }
 
 /// `hedef` penceresine yazan iş parçacığını başlatır.
-pub fn basla(hedef: HWND, bildir: impl Fn(YaziciOlay) + Send + 'static) -> Sender<Is> {
+pub fn basla(hedef: HWND, bosluklu: bool, bildir: impl Fn(YaziciOlay) + Send + 'static) -> Sender<Is> {
     let (g, al) = channel();
-    let y = Yazan { hedef: hedef.0 as isize, k: Kuyruk::default(), bekliyordu: false };
+    let y = Yazan { hedef: hedef.0 as isize, bosluklu, k: Kuyruk::default(), bekliyordu: false };
     std::thread::spawn(move || y.calis(al, &bildir));
     g
 }

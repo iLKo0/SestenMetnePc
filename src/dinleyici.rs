@@ -1,5 +1,6 @@
 //! Mikrofonu dinler ve motora verir. Ana pencere ile sesle yazma ortak kullanır.
 //! Mikrofon, model açılırken de kaydeder; ilk sözler kaybolmaz.
+use crate::diller::Dil;
 use crate::mikrofon;
 use crate::motor::{Canli, CanliSonuc, HIZ};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -38,7 +39,7 @@ enum Parca {
 
 impl Dinleyici {
     /// `sessizlik`: bu süre yeni söz gelmezse kendiliğinden biter.
-    pub fn basla(kaynak: Kaynak, sessizlik: Option<Duration>, bildir: impl Fn(DinleOlay) + Send + 'static) -> Self {
+    pub fn basla(kaynak: Kaynak, dil: &'static Dil, sessizlik: Option<Duration>, bildir: impl Fn(DinleOlay) + Send + 'static) -> Self {
         let d = Dinleyici { dur: Default::default(), iptal: Default::default() };
         let (gonder, al) = channel();
         let dur = d.dur.clone();
@@ -59,7 +60,7 @@ impl Dinleyici {
         let (dur, iptal) = (d.dur.clone(), d.iptal.clone());
         std::thread::spawn(move || {
             let is = || -> Result<Option<DinleOlay>, String> {
-                let mut c = Canli::ac()?;
+                let mut c = Canli::ac(dil)?;
                 let (mut ornek, mut tepe) = (0usize, 0f32);
                 let (mut son_soz, mut son_an) = (String::new(), Instant::now());
                 loop {
@@ -130,11 +131,12 @@ impl Dinleyici {
 #[cfg(test)]
 mod testler {
     use super::*;
+    use crate::diller::turkce;
 
     #[test]
     fn hazir_ses_bitirilince_sonuc_gelir() {
         let (g, a) = channel();
-        let _d = Dinleyici::basla(Kaynak::Hazir(crate::motor::testler::ornek()), None, move |o| drop(g.send(o)));
+        let _d = Dinleyici::basla(Kaynak::Hazir(crate::motor::testler::ornek()), turkce(), None, move |o| drop(g.send(o)));
         let son = a.iter().last().unwrap();
         let DinleOlay::Bitti(s, sure, None) = son else { panic!("{son:?}") };
         assert!(s.duz.starts_with("Bilim insanları") && (sure - 8.7).abs() < 0.1);
@@ -143,7 +145,7 @@ mod testler {
     #[test]
     fn iptalden_sonra_olay_gelmez() {
         let (g, a) = channel();
-        let d = Dinleyici::basla(Kaynak::Hazir(crate::motor::testler::ornek()), None, move |o| drop(g.send(o)));
+        let d = Dinleyici::basla(Kaynak::Hazir(crate::motor::testler::ornek()), turkce(), None, move |o| drop(g.send(o)));
         std::thread::sleep(Duration::from_millis(500));
         d.iptal();
         assert!(!a.iter().any(|o| matches!(o, DinleOlay::Bitti(..) | DinleOlay::Hata(_))));
@@ -153,7 +155,7 @@ mod testler {
     fn sessizlikte_kendi_biter() {
         let (g, a) = channel();
         let bas = Instant::now();
-        let _d = Dinleyici::basla(Kaynak::Hazir(vec![0.0; HIZ * 20]), Some(Duration::from_secs(1)), move |o| drop(g.send(o)));
+        let _d = Dinleyici::basla(Kaynak::Hazir(vec![0.0; HIZ * 20]), turkce(), Some(Duration::from_secs(1)), move |o| drop(g.send(o)));
         assert!(matches!(a.iter().last(), Some(DinleOlay::Hata(_))));
         assert!(bas.elapsed() < Duration::from_secs(8));
     }

@@ -1,6 +1,8 @@
 //! Sesle yazarken ekranın altında duran baloncuk. Odağı almaz; konuşulan program önde kalır.
 //! Kısayolları ve ikinci kez açılan programın "pencereyi göster" isteğini de bu pencere alır.
 use crate::ayar::Kisayol;
+use crate::gorunum::tamponlu;
+use crate::olay::{Olay, UYAN, gonder};
 use std::cell::RefCell;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
@@ -29,13 +31,6 @@ const DUGME_ZEMIN: COLORREF = renk(0x08, 0x52, 0x3C);
 const YAZI: COLORREF = renk(255, 255, 255);
 const SOLUK: COLORREF = renk(0xB9, 0xDC, 0xCF);
 
-pub enum BalonOlay {
-    Kisayol,
-    Esc,
-    Dugme,
-    Goster,
-}
-
 #[derive(Default)]
 struct Durum {
     metin: String,
@@ -43,16 +38,15 @@ struct Durum {
     dugme: bool,
     seviyeler: [f32; 5],
     olcek: f32,
-    bildir: Option<Box<dyn Fn(BalonOlay)>>,
 }
 
 thread_local!(static D: RefCell<Durum> = RefCell::default());
 
-pub struct Balon(HWND);
+pub struct Balon(pub HWND);
 
 impl Balon {
-    pub fn kur(bildir: Box<dyn Fn(BalonOlay)>) -> windows::core::Result<Self> {
-        D.with_borrow_mut(|d| (d.bildir, d.olcek) = (Some(bildir), 1.0));
+    pub fn kur() -> windows::core::Result<Self> {
+        D.with_borrow_mut(|d| d.olcek = 1.0);
         unsafe {
             let h: HINSTANCE = GetModuleHandleW(None)?.into();
             RegisterClassW(&WNDCLASSW {
@@ -145,25 +139,19 @@ impl Balon {
     }
 }
 
-fn bildir(o: BalonOlay) {
-    // İşlev çalışırken durum ödünçte kalmasın: geçici olarak dışarı alınır.
-    let Some(f) = D.with_borrow_mut(|d| d.bildir.take()) else { return };
-    f(o);
-    D.with_borrow_mut(|d| d.bildir = Some(f));
-}
-
 extern "system" fn islem(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         match m {
-            WM_HOTKEY => bildir(if w.0 as i32 == ESC { BalonOlay::Esc } else { BalonOlay::Kisayol }),
-            GOSTER => bildir(BalonOlay::Goster),
+            WM_HOTKEY => gonder(if w.0 as i32 == ESC { Olay::Esc } else { Olay::SesleYaz }),
+            GOSTER => gonder(Olay::PencereAc),
+            UYAN => crate::olaylari_isle(),
             WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
             WM_LBUTTONUP => {
                 let mut r = RECT::default();
                 let _ = GetClientRect(h, &mut r);
                 let x = (l.0 & 0xFFFF) as i16 as i32;
                 if D.with_borrow(|d| d.dugme && x > r.right - ((DUGME + 14) as f32 * d.olcek) as i32) {
-                    bildir(BalonOlay::Dugme);
+                    gonder(Olay::SesleYaz);
                 }
             }
             WM_TIMER => {
@@ -171,21 +159,7 @@ extern "system" fn islem(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 let _ = ShowWindow(h, SW_HIDE);
             }
             WM_ERASEBKGND => return LRESULT(1),
-            WM_PAINT => {
-                let mut p = PAINTSTRUCT::default();
-                let dc = BeginPaint(h, &mut p);
-                let mut r = RECT::default();
-                let _ = GetClientRect(h, &mut r);
-                // Titremesin diye önce belleğe çizilir.
-                let (bdc, bmp) = (CreateCompatibleDC(Some(dc)), CreateCompatibleBitmap(dc, r.right, r.bottom));
-                let eski = SelectObject(bdc, bmp.into());
-                D.with_borrow(|d| ciz(bdc, r, d));
-                let _ = BitBlt(dc, 0, 0, r.right, r.bottom, Some(bdc), 0, 0, SRCCOPY);
-                SelectObject(bdc, eski);
-                let _ = DeleteObject(bmp.into());
-                let _ = DeleteDC(bdc);
-                let _ = EndPaint(h, &p);
-            }
+            WM_PAINT => tamponlu(h, HBRUSH::default(), |dc, r| D.with_borrow(|d| ciz(dc, r, d))),
             _ => return DefWindowProcW(h, m, w, l),
         }
         LRESULT(0)
@@ -252,7 +226,7 @@ unsafe fn ciz(dc: HDC, r: RECT, d: &Durum) {
 }
 
 /// Uzun metnin, kelime başından başlayan son bölümü.
-fn son_kismi(s: &str, en_cok: usize) -> String {
+pub fn son_kismi(s: &str, en_cok: usize) -> String {
     let n = s.chars().count();
     if n <= en_cok {
         return s.into();
@@ -273,7 +247,7 @@ mod testler {
             ("uzun", 1.5, "Bilim insanları çarpışmanın çok büyük bir patlamaya neden olduğunu söylüyorlar", "Ctrl+Shift+Boşluk: bitir   Esc: durdur", true),
             ("mesaj", 1.5, "Mikrofon izni kapalı. Ayarlar > Gizlilik ve güvenlik > Mikrofon bölümünde masaüstü uygulamalarına izin ver.", "", false),
         ] {
-            let d = Durum { metin: metin.into(), alt: alt.into(), dugme, seviyeler: [0.1, 0.5, 1.0, 0.6, 0.2], olcek, bildir: None };
+            let d = Durum { metin: metin.into(), alt: alt.into(), dugme, seviyeler: [0.1, 0.5, 1.0, 0.6, 0.2], olcek };
             let (en, boy) = ((EN as f32 * olcek) as i32, (BOY as f32 * olcek) as i32);
             let mut c = format!("P6 {en} {boy} 255\n").into_bytes();
             unsafe {

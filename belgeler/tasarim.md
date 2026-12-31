@@ -1,10 +1,10 @@
 # SestenMetne PC: tasarım ve plan (31.12.2026)
 
 ## Amaç
-Android'deki SestenMetne'nin Windows karşılığı: her programda konuşarak yazma, ses/video dosyasını metne ve SRT'ye çevirme. İnternetsiz, yalnızca Türkçe.
+Android'deki SestenMetne'nin Windows karşılığı: her programda konuşarak yazma, ses/video dosyasını metne ve SRT'ye çevirme. İnternetsiz. Sürüm 2'den beri çok dilli.
 
 ## Yaklaşımlar
-1. **Seçilen: Rust + küçük yerel pencere.** Aynı motor (tinyasr) doğrudan içinde; ekran WebView2 ile çizilir (Windows 11'de hazır). Tek exe.
+1. **Seçilen: Rust + küçük yerel pencere.** Aynı motor (tinyasr) doğrudan içinde, tek exe. Sürüm 1'de ekranı WebView2 (Edge) çiziyordu; bellek kullanımı yüzünden sürüm 2'de düz Win32 öğelerine geçildi.
 2. Eski tarayıcılı sürümü genişletmek: siyah pencere ve ffmpeg şartı kalır, her yerde yazma yine baştan yapılır.
 3. Electron/.NET: motora ayrıca köprü gerekir, daha büyük paket.
 
@@ -18,12 +18,21 @@ Android'deki SestenMetne'nin Windows karşılığı: her programda konuşarak ya
 - Kapatınca tepside bekler; tepsiden açılır ya da kapatılır. İkinci kez açılırsa var olan pencere gelir.
 - Windows ile başlama isteğe bağlı, kapalı gelir.
 - Dosyalar Media Foundation ile, olmazsa kuruluysa ffmpeg ile açılır.
-- Ses diske yazılmaz, gönderilmez.
+- Ses diske yazılmaz, gönderilmez. İnternet yalnızca dil indirirken kullanılır.
+
+## Diller (sürüm 2)
+- Türkçe ve Azerbaycanca exe'nin içinde; ötekiler tinyasr'ın sabit bir sürümünden, `curl.exe` ile `%LOCALAPPDATA%\SestenMetne\diller` klasörüne iner. Geçici ada yazılır, açılıp denendikten sonra kullanılır.
+- Bir dosyada birden çok dil olabilir: birlikte iner, birlikte silinir. Kullanılan dil silinirse Türkçeye dönülür.
+- Dil iş başlarken sabitlenir; sürerken yapılan seçim sonraki işte geçerlidir. Kendiliğinden algılama yok.
+
+## Pencere ve olaylar (sürüm 2)
+- Pencereler ve iş parçacıkları yalnızca `Olay` bırakır, işi `main.rs` yapar. Haber iletisi iş parçacığına değil baloncuk penceresine gider; böylece menü açıkken de kaybolmaz.
 
 ## Dosyalar
 | Dosya | İş |
 |---|---|
-| src/main.rs | olay döngüsü, pencere, tepsi, kısayol, tek kopya |
+| src/main.rs | olay döngüsü, iş akışı, tepsi, tek kopya |
+| src/olay.rs | olay kuyruğu |
 | src/motor.rs | gömülü model, canlı ve dosya çevirisi |
 | src/altyazi.rs | metin ve SRT (Android ile aynı) |
 | src/mikrofon.rs | WASAPI, 16 kHz mono |
@@ -32,7 +41,10 @@ Android'deki SestenMetne'nin Windows karşılığı: her programda konuşarak ya
 | src/yazici.rs | başka programa yazma ve güvenlik denetimleri |
 | src/balon.rs | odak almayan baloncuk |
 | src/ayar.rs | ayarlar, Windows ile başlama |
-| src/sayfa.html | ana ekran |
+| src/pencere.rs | ana pencere |
+| src/dil_penceresi.rs | dil ekleme ve silme |
+| src/diller.rs | dil listesi, indirme, silme |
+| src/gorunum.rs | renkler, yazı tipleri, düğme çizimi |
 
 ## Sıra ve sınama
 1. Motor + altyazı + dosya: birim testler, örnek sesle uçtan uca test (wav, mp3, m4a, mp4, ogg/opus; sessiz ve bozuk dosya).

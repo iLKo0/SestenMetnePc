@@ -1,4 +1,5 @@
 //! Ses ve video dosyalarını 16 kHz tek kanala açar: önce Windows'un kendi çözücüleri, olmazsa kuruluysa ffmpeg.
+use crate::diller::Dil;
 use crate::motor::{Ceviri, HIZ};
 use std::io::Read;
 use std::os::windows::process::CommandExt;
@@ -184,9 +185,9 @@ pub struct Sonuc {
 }
 
 /// Dosyayı okur ve çevirir. Okuma ayrı iş parçacığındadır ve sınırlı kuyrukla bekler; uzun dosya belleği doldurmaz.
-pub fn cevir(yol: &Path, dur: &AtomicBool, mut ara: impl FnMut(&str, Option<f32>)) -> Result<Sonuc, String> {
+pub fn cevir(yol: &Path, dil: &'static Dil, dur: &AtomicBool, mut ara: impl FnMut(&str, Option<f32>)) -> Result<Sonuc, String> {
     const PARCA: usize = HIZ * 5;
-    let mut c = Ceviri::ac()?;
+    let mut c = Ceviri::ac(dil)?;
     std::thread::scope(|is| {
         let (gonder, al) = sync_channel::<(Vec<f32>, Option<f32>)>(8);
         let okuyan = is.spawn(move || {
@@ -225,6 +226,7 @@ pub fn cevir(yol: &Path, dur: &AtomicBool, mut ara: impl FnMut(&str, Option<f32>
 #[cfg(test)]
 mod testler {
     use super::*;
+    use crate::diller::turkce;
 
     /// testler/dosyalar.sh ile üretilen örnekler. Her biri yalnızca Windows çözücüsüyle ve ffmpeg ile ayrı denenir.
     #[test]
@@ -243,7 +245,7 @@ mod testler {
             let mut f = 0;
             let rf = ffmpeg_ile(&y, &mut |x, _| { f += x.len(); true });
             println!("{ad}: windows {:.2} sn {:?} | ffmpeg {:.2} sn {rf:?}", n as f32 / 16000.0, r.map_err(|e| e.code()), f as f32 / 16000.0);
-            let s = cevir(&y, &AtomicBool::new(false), |_, _| {});
+            let s = cevir(&y, turkce(), &AtomicBool::new(false), |_, _| {});
             match ad.split('.').next().unwrap() {
                 "bozuk" | "sessizvideo" | "bos" => println!("   -> {}", s.err().expect("hata beklenir")),
                 "sessiz" => assert_eq!(s.unwrap().metin, ""),
@@ -259,7 +261,7 @@ mod testler {
 
     #[test]
     fn durdurulan_ceviri_biter() {
-        let s = cevir(Path::new("target/ornekler/konusma.wav"), &AtomicBool::new(true), |_, _| {}).unwrap();
+        let s = cevir(Path::new("target/ornekler/konusma.wav"), turkce(), &AtomicBool::new(true), |_, _| {}).unwrap();
         assert!(s.sure < 6.0);
     }
 }

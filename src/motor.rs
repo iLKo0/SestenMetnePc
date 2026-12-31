@@ -1,5 +1,6 @@
 //! Konuşma tanıma motoru. Programın geri kalanı tinyasr'ı yalnızca buradan tanır.
 use crate::altyazi;
+use crate::diller::{Dil, GOMULU, Paket};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tinyasr::{Event, Files, Models, Session, Transcription, Word};
@@ -13,10 +14,14 @@ static PARAGRAF: &[u8] = include_bytes!("../veri/tinypar.tpar");
 /// Son kullanımdan bu kadar sonra model bellekten bırakılır; yeniden açılması ~0,2 sn sürer.
 const BIRAKMA: Duration = Duration::from_secs(60);
 
-/// Açık model ve kaç kez kullanıma verildiği.
-static MODEL: Mutex<(Option<Arc<Models>>, u64)> = Mutex::new((None, 0));
+/// Açık model, hangi pakete ait olduğu ve kaç kez kullanıma verildiği.
+struct Acik {
+    model: Option<(&'static str, Arc<Models>)>,
+    no: u64,
+}
+static MODEL: Mutex<Acik> = Mutex::new(Acik { model: None, no: 0 });
 
-fn kilit() -> MutexGuard<'static, (Option<Arc<Models>>, u64)> {
+fn kilit() -> MutexGuard<'static, Acik> {
     MODEL.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -24,17 +29,26 @@ fn kilit() -> MutexGuard<'static, (Option<Arc<Models>>, u64)> {
 struct Kullanim(Arc<Models>);
 
 impl Kullanim {
-    fn al() -> Result<Self, String> {
+    fn al(p: &'static Paket) -> Result<Self, String> {
         let mut k = kilit();
-        k.1 += 1;
-        if let Some(m) = &k.0 {
+        k.no += 1;
+        if let Some((ad, m)) = &k.model
+            && *ad == p.ad
+        {
             return Ok(Kullanim(m.clone()));
         }
-        let mut m = Models::load(Files { asr: ASR, vad: VAD }).map_err(|e| format!("Konuşma modeli açılamadı: {e}"))?;
+        k.model = None; // yenisi açılırken eskisi bellekte durmasın
+        let mut m = if p.ad == GOMULU {
+            Models::load(Files { asr: ASR, vad: VAD })
+        } else {
+            let b = std::fs::read(p.yol()).map_err(|_| "Dil dosyası bulunamadı. Dili yeniden ekle.")?;
+            Models::load(Files { asr: &b, vad: VAD })
+        }
+        .map_err(|_| "Dil dosyası açılamadı. Dili silip yeniden ekle.")?;
         m.set_para(Some(PARAGRAF))?;
         m.set_threads(std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).clamp(1, 4)));
         let m = Arc::new(m);
-        k.0 = Some(m.clone());
+        k.model = Some((p.ad, m.clone()));
         Ok(Kullanim(m))
     }
 
@@ -47,13 +61,13 @@ impl Kullanim {
 
 impl Drop for Kullanim {
     fn drop(&mut self) {
-        let no = kilit().1;
+        let no = kilit().no;
         std::thread::spawn(move || {
             std::thread::sleep(BIRAKMA);
             let mut k = kilit();
             // Arada kullanılmadıysa ve şu an kullanan yoksa bırak.
-            if k.1 == no && k.0.as_ref().is_some_and(|m| Arc::strong_count(m) == 1) {
-                k.0 = None;
+            if k.no == no && k.model.as_ref().is_some_and(|(_, m)| Arc::strong_count(m) == 1) {
+                k.model = None;
             }
         });
     }
@@ -81,9 +95,9 @@ pub struct CanliSonuc {
 }
 
 impl Canli {
-    pub fn ac() -> Result<Self, String> {
-        let k = Kullanim::al()?;
-        let oturum = Session::new(unsafe { k.model() }, "tr", Default::default())?;
+    pub fn ac(dil: &'static Dil) -> Result<Self, String> {
+        let k = Kullanim::al(dil.paket())?;
+        let oturum = Session::new(unsafe { k.model() }, dil.kod, Default::default())?;
         Ok(Canli { oturum, kelimeler: vec![], duz: vec![], ornek: 0, _kullanim: k })
     }
 
@@ -128,9 +142,9 @@ pub struct Ceviri {
 }
 
 impl Ceviri {
-    pub fn ac() -> Result<Self, String> {
-        let k = Kullanim::al()?;
-        let ceviri = Transcription::new(unsafe { k.model() }, "tr", tinyasr::DEFAULT_BEAM)?;
+    pub fn ac(dil: &'static Dil) -> Result<Self, String> {
+        let k = Kullanim::al(dil.paket())?;
+        let ceviri = Transcription::new(unsafe { k.model() }, dil.kod, tinyasr::DEFAULT_BEAM)?;
         Ok(Ceviri { ceviri, kelimeler: vec![], ornek: 0, _kullanim: k })
     }
 
@@ -162,6 +176,7 @@ impl Ceviri {
 #[cfg(test)]
 pub mod testler {
     use super::*;
+    use crate::diller::{DILLER, turkce};
 
     pub fn ornek() -> Vec<f32> {
         include_bytes!("../testler/ornek.pcm").chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect()
@@ -170,7 +185,7 @@ pub mod testler {
     #[test]
     fn canli_ve_dosya_ayni_konusmayi_yazar() {
         let pcm = ornek();
-        let mut c = Canli::ac().unwrap();
+        let mut c = Canli::ac(turkce()).unwrap();
         let mut onceki = String::new();
         for p in pcm.chunks(3200) {
             let s = c.ver(p, false);
@@ -180,7 +195,7 @@ pub mod testler {
         let son = c.ver(&[], true);
         assert!(son.duz.starts_with(&onceki));
         assert!(!son.duz.contains('\n'));
-        let mut d = Ceviri::ac().unwrap();
+        let mut d = Ceviri::ac(turkce()).unwrap();
         d.ver(&pcm);
         let (metin, srt) = d.bitir();
         println!("canlı: {}\ndosya: {metin}\n{srt}", son.duz);
@@ -191,7 +206,16 @@ pub mod testler {
 
     #[test]
     fn sessizlikte_metin_cikmaz() {
-        let mut c = Canli::ac().unwrap();
+        let mut c = Canli::ac(turkce()).unwrap();
         assert_eq!(c.ver(&vec![0.0; HIZ * 3], true).duz, "");
+    }
+
+    /// Kurulu her dilin kodu, model dosyasında gerçekten var mı?
+    #[test]
+    fn kurulu_diller_acilir() {
+        for d in DILLER.iter().filter(|d| d.kurulu()) {
+            Canli::ac(d).unwrap_or_else(|e| panic!("{}: {e}", d.ad));
+            println!("{}", d.ad);
+        }
     }
 }
