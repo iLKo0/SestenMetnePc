@@ -2,9 +2,10 @@
 //!
 //! Windows, bir denetime yazı yazılırken bile pencere işlevini çağırır. Bu yüzden durum
 //! Cell/RefCell'de tutulur ve Windows çağrısı yapılırken ödünçte bırakılmaz.
+use crate::arayuz::{self, soz, sozf, sira};
 use crate::ayar::Kisayol;
 use crate::balon::son_kismi;
-use crate::diller::{DILLER, Dil};
+use crate::diller::Dil;
 use crate::gorunum::{SS_CENTER, SS_CENTERIMAGE, SS_NOPREFIX, Tur, etkin, oku, simge, tamponlu, yaz, yuvarlak};
 use crate::olay::{Olay, gonder};
 use std::cell::{Cell, RefCell};
@@ -34,8 +35,14 @@ const TUS: i32 = 112;
 const DEGISTIR: i32 = 113;
 const BASLANGIC: i32 = 114;
 const HATA: i32 = 115;
+/// Tepsiden gelen "arayüz dili" isteği; denetimi yoktur.
+const ARAYUZ: i32 = 116;
 
+// Menü kimlikleri
 const DIL_EKLE: usize = 999;
+const ARAYUZ_BAS: usize = 1000;
+const ARAYUZ_EKLE: usize = 9001;
+const ARAYUZ_KLASOR: usize = 9002;
 
 #[derive(Clone, Copy, PartialEq, Default)]
 pub enum Hal {
@@ -93,25 +100,25 @@ impl Pencere {
             let dugme = BS_OWNERDRAW as u32 | WS_TABSTOP.0;
             let ortada = SS_CENTER | SS_CENTERIMAGE | SS_NOPREFIX;
             let alan = (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | ES_NOHIDESEL) as u32 | WS_VSCROLL.0 | WS_TABSTOP.0;
-            let hepsi: [(i32, PCWSTR, PCWSTR, u32); 15] = [
-                (KAYIT, w!("BUTTON"), w!("Kaydı başlat"), dugme),
-                (DOSYA, w!("BUTTON"), w!("Dosya seç ya da bırak"), dugme),
-                (DIL, w!("BUTTON"), w!("Dil: Türkçe"), dugme),
-                (DURUM, w!("STATIC"), w!(""), SS_NOPREFIX),
-                (G_METIN, w!("BUTTON"), w!("Metin"), dugme),
-                (G_SRT, w!("BUTTON"), w!("SRT altyazı"), dugme),
-                (KOPYALA, w!("BUTTON"), w!("Kopyala"), dugme),
-                (KAYDET, w!("BUTTON"), w!("Kaydet"), dugme),
-                (ALAN, w!("EDIT"), w!(""), alan),
-                (GECICI, w!("STATIC"), w!(""), SS_NOPREFIX),
-                (ACIKLAMA, w!("STATIC"), w!("Her programda sesle yaz:"), SS_CENTERIMAGE | SS_NOPREFIX),
-                (TUS, w!("STATIC"), w!(""), ortada),
-                (DEGISTIR, w!("BUTTON"), w!("Değiştir"), dugme),
-                (BASLANGIC, w!("BUTTON"), w!("Windows ile başlat"), dugme),
-                (HATA, w!("STATIC"), w!(""), SS_NOPREFIX),
+            let hepsi: [(i32, PCWSTR, u32); 15] = [
+                (KAYIT, w!("BUTTON"), dugme),
+                (DOSYA, w!("BUTTON"), dugme),
+                (DIL, w!("BUTTON"), dugme),
+                (DURUM, w!("STATIC"), SS_NOPREFIX),
+                (G_METIN, w!("BUTTON"), dugme),
+                (G_SRT, w!("BUTTON"), dugme),
+                (KOPYALA, w!("BUTTON"), dugme),
+                (KAYDET, w!("BUTTON"), dugme),
+                (ALAN, w!("EDIT"), alan),
+                (GECICI, w!("STATIC"), SS_NOPREFIX),
+                (ACIKLAMA, w!("STATIC"), SS_CENTERIMAGE | SS_NOPREFIX),
+                (TUS, w!("STATIC"), ortada),
+                (DEGISTIR, w!("BUTTON"), dugme),
+                (BASLANGIC, w!("BUTTON"), dugme),
+                (HATA, w!("STATIC"), SS_NOPREFIX),
             ];
-            for (kim, sinif, yazi, bicim) in hepsi {
-                CreateWindowExW(WINDOW_EX_STYLE(0), sinif, yazi, WS_CHILD | WS_VISIBLE | WINDOW_STYLE(bicim), 0, 0, 0, 0, Some(h), Some(HMENU(kim as isize as _)), Some(m), None)?;
+            for (kim, sinif, bicim) in hepsi {
+                CreateWindowExW(WINDOW_EX_STYLE(0), sinif, None, WS_CHILD | WS_VISIBLE | WINDOW_STYLE(bicim), 0, 0, 0, 0, Some(h), Some(HMENU(kim as isize as _)), Some(m), None)?;
             }
             // Varsayılan sınır 32 bin harftir; uzun kayıtlara yetmez.
             SendMessageW(d(h, ALAN), EM_SETLIMITTEXT, Some(WPARAM(0)), None);
@@ -120,8 +127,8 @@ impl Pencere {
                 DragAcceptFiles(d(h, kim), true); // main.rs hepsini pencereye yönlendirir
             }
             let p = Pencere(h);
+            p.metinleri_yaz(crate::diller::turkce());
             p.temayi_uygula();
-            p.kilitle();
             Ok(p)
         }
     }
@@ -141,6 +148,21 @@ impl Pencere {
             yerlestir(self.0);
             g.uygula(self.0, &[d(self.0, ALAN)]);
         }
+    }
+
+    /// Bütün sabit metinleri etkin arayüz dilinde yazar.
+    pub fn metinleri_yaz(&self, dil: &'static Dil) {
+        for (kim, s) in [(DOSYA, soz("dosya_sec")), (G_METIN, soz("metin")), (G_SRT, soz("srt_altyazi")), (KOPYALA, soz("kopyala")), (KAYDET, soz("kaydet")), (ACIKLAMA, soz("her_programda")), (DEGISTIR, soz("degistir")), (BASLANGIC, soz("windows_ile_baslat"))] {
+            yaz(d(self.0, kim), s);
+        }
+        self.dil(dil);
+        self.kilitle();
+        yerlestir(self.0);
+        self.cizim_yenile();
+    }
+
+    pub fn arayuz_menusu(&self) {
+        let _ = unsafe { PostMessageW(Some(self.0), WM_COMMAND, WPARAM(ARAYUZ as usize), LPARAM(0)) };
     }
 
     pub fn ac(&self) {
@@ -232,7 +254,7 @@ impl Pencere {
 
     pub fn dil(&self, dil: &'static Dil) {
         D.with(|x| x.dil.set(Some(dil)));
-        yaz(d(self.0, DIL), &format!("Dil: {}", dil.ad));
+        yaz(d(self.0, DIL), &sozf("dil_dugmesi", &[&dil.ad()]));
     }
 
     pub fn ayarlar(&self, k: &Kisayol, hata: Option<&str>, baslangic: bool) {
@@ -241,7 +263,7 @@ impl Pencere {
             x.secim.set(false);
         });
         yaz(d(self.0, TUS), &k.yazi());
-        yaz(d(self.0, DEGISTIR), "Değiştir");
+        yaz(d(self.0, DEGISTIR), soz("degistir"));
         yaz(d(self.0, HATA), hata.unwrap_or(""));
         yerlestir(self.0);
         self.cizim_yenile();
@@ -255,14 +277,14 @@ impl Pencere {
 
     pub fn kisayol_sec(&self) {
         D.with(|x| x.secim.set(true));
-        yaz(d(self.0, TUS), "Yeni tuşlara bas");
-        yaz(d(self.0, DEGISTIR), "Vazgeç");
+        yaz(d(self.0, TUS), soz("yeni_tuslar"));
+        yaz(d(self.0, DEGISTIR), soz("vazgec"));
         yaz(d(self.0, HATA), "");
         let _ = unsafe { SetFocus(Some(self.0)) };
     }
 
     pub fn kopyalandi(&self, oldu: bool) {
-        yaz(d(self.0, KOPYALA), if oldu { "Kopyalandı" } else { "Olmadı" });
+        yaz(d(self.0, KOPYALA), if oldu { soz("kopyalandi") } else { soz("kopyalanamadi") });
         unsafe { SetTimer(Some(self.0), 2, 1500, None) };
     }
 
@@ -284,7 +306,7 @@ impl Pencere {
                 }
                 let _ = EnableWindow(h, a);
             };
-            yaz(d(self.0, KAYIT), match hal { Hal::Bos => "Kaydı başlat", Hal::Dosya => "Durdur", _ => "Kaydı bitir" });
+            yaz(d(self.0, KAYIT), match hal { Hal::Bos => soz("kaydi_baslat"), Hal::Dosya => soz("durdur"), _ => soz("kaydi_bitir") });
             ac(KAYIT, hal != Hal::Bitiyor);
             ac(DOSYA, bos);
             for kim in [G_METIN, G_SRT, KOPYALA, KAYDET] {
@@ -332,6 +354,9 @@ struct Yer {
     alan: RECT,
     tus: RECT,
     cizgi: i32,
+    degistir: i32,
+    baslangic: RECT,
+    hata: i32,
 }
 
 fn yerler(h: HWND) -> Yer {
@@ -342,11 +367,23 @@ fn yerler(h: HWND) -> Yer {
         let _ = GetClientRect(h, &mut r);
     }
     let (sol, sag, alt) = (o(24), r.right - o(24), r.bottom);
-    let hata = if oku(d(h, HATA)).is_empty() { 0 } else { o(26) };
-    let ayar = alt - hata - o(52);
+    // Uzun hata iki satıra, sığmayan kutu ikinci sıraya iner.
+    let hata = match oku(d(h, HATA)) {
+        s if s.is_empty() => 0,
+        s if olc(h, &s, g.yazi) < sag - sol => o(26),
+        _ => o(46),
+    };
+    let kutu = olc(h, soz("windows_ile_baslat"), g.yazi) + o(42);
+    let degistir = olc(h, soz("degistir"), g.yazi).max(olc(h, soz("vazgec"), g.yazi)) + o(34);
     let tus = olc(h, &oku(d(h, TUS)), g.kalin) + o(24);
-    let tus_sol = sol + olc(h, "Her programda sesle yaz:", g.yazi) + o(10);
+    let tus_sol = sol + olc(h, soz("her_programda"), g.yazi) + o(10);
+    let iki_sira = tus_sol + tus + o(10) + degistir + o(10) + kutu > sag;
+    let ayar = alt - hata - o(52) - if iki_sira { o(38) } else { 0 };
+    let baslangic = if iki_sira { RECT { left: sol - o(6), top: ayar + o(38), right: sol - o(6) + kutu, bottom: ayar + o(70) } } else { RECT { left: sag - kutu, top: ayar, right: sag, bottom: ayar + o(32) } };
     Yer {
+        degistir,
+        baslangic,
+        hata,
         ilerleme: RECT { left: sol, top: o(122), right: sag, bottom: o(128) },
         seviye: RECT { left: sag - o(110), top: o(87), right: sag, bottom: o(95) },
         alan: RECT { left: sol, top: o(190), right: sag, bottom: ayar - o(62) },
@@ -380,18 +417,20 @@ fn yerlestir(h: HWND) {
     koy(DOSYA, sol + uc + o(10), o(20), uc, o(48));
     koy(DIL, sol + 2 * (uc + o(10)), o(20), uc, o(48));
     koy(DURUM, sol, o(79), y.seviye.left - sol - o(14), o(42));
-    koy(G_METIN, sol, o(138), o(84), o(40));
-    koy(G_SRT, sol + o(94), o(138), o(116), o(40));
-    koy(KAYDET, sag - o(90), o(138), o(90), o(40));
-    koy(KOPYALA, sag - o(210), o(138), o(110), o(40));
+    let en = |k: &[&str]| k.iter().map(|k| olc(h, soz(k), g.yazi)).max().unwrap_or(0) + o(38);
+    let (m, s, ky, kd) = (en(&["metin"]), en(&["srt_altyazi"]), en(&["kopyala", "kopyalandi", "kopyalanamadi"]), en(&["kaydet"]));
+    koy(G_METIN, sol, o(138), m, o(40));
+    koy(G_SRT, sol + m + o(10), o(138), s, o(40));
+    koy(KAYDET, sag - kd, o(138), kd, o(40));
+    koy(KOPYALA, sag - kd - o(10) - ky, o(138), ky, o(40));
     koy(ALAN, sol + o(14), y.alan.top + o(10), sag - sol - o(18), y.alan.bottom - y.alan.top - o(20));
     koy(GECICI, sol, y.alan.bottom + o(4), sag - sol, o(42));
     koy(ACIKLAMA, sol, y.tus.top, y.tus.left - sol - o(4), o(32));
     koy(TUS, y.tus.left + o(3), y.tus.top + o(3), y.tus.right - y.tus.left - o(6), o(26));
-    koy(DEGISTIR, y.tus.right + o(10), y.tus.top, o(92), o(32));
-    let kutu = olc(h, "Windows ile başlat", g.yazi) + o(42);
-    koy(BASLANGIC, sag - kutu, y.tus.top, kutu, o(32));
-    koy(HATA, sol, y.tus.bottom + o(8), sag - sol, o(22));
+    koy(DEGISTIR, y.tus.right + o(10), y.tus.top, y.degistir, o(32));
+    let b = y.baslangic;
+    koy(BASLANGIC, b.left, b.top, b.right - b.left, o(32));
+    koy(HATA, sol, b.bottom + o(8), sag - sol, (y.hata - o(4)).max(0));
     unsafe {
         let _ = InvalidateRect(Some(h), None, false);
     }
@@ -429,31 +468,54 @@ fn ciz(h: HWND) {
     });
 }
 
-fn dil_menusu(h: HWND) {
+/// Dil düğmesinin menüsü; `yalniz_arayuz` ise yalnızca arayüz dilleri.
+fn dil_menusu(h: HWND, yalniz_arayuz: bool) {
     unsafe {
-        let Ok(m) = CreatePopupMenu() else { return };
-        let etkin_dil = D.with(|x| x.dil.get()).map(|d| d.kod);
-        for (i, dil) in DILLER.iter().enumerate().filter(|(_, d)| d.kurulu()) {
-            let isaret = if Some(dil.kod) == etkin_dil { MF_CHECKED } else { MF_UNCHECKED };
-            let _ = AppendMenuW(m, MF_STRING | isaret, i + 1, &HSTRING::from(dil.ad));
+        let (Ok(m), Ok(a)) = (CreatePopupMenu(), CreatePopupMenu()) else { return };
+        let ekle = |m: HMENU, kim: usize, s: &str, isaretli: bool, kapali: bool| {
+            let b = MF_STRING | if isaretli { MF_CHECKED } else { MF_UNCHECKED } | if kapali { MF_GRAYED } else { MF_ENABLED };
+            let _ = AppendMenuW(m, b, kim, &HSTRING::from(s.replace('&', "&&")));
+        };
+        let ayrac = |m: HMENU| drop(AppendMenuW(m, MF_SEPARATOR, 0, None));
+
+        let arayuzler = arayuz::listele();
+        for (i, s) in arayuzler.iter().enumerate().take(ARAYUZ_EKLE - ARAYUZ_BAS) {
+            match &s.ad {
+                Ok(ad) => ekle(a, ARAYUZ_BAS + i, ad, arayuz::etkin_mi(&s.kim), false),
+                Err(satir) => ekle(a, ARAYUZ_BAS + i, &sozf("hatali_dosya", &[&format!("{}.json", s.kim), satir]), false, true),
+            }
         }
-        let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
-        let _ = AppendMenuW(m, MF_STRING, DIL_EKLE, w!("Dil ekle ya da sil…"));
+        ayrac(a);
+        ekle(a, ARAYUZ_EKLE, soz("menu_arayuz_ekle"), false, false);
+        ekle(a, ARAYUZ_KLASOR, soz("menu_arayuz_klasor"), false, false);
+
+        let etkin_dil = D.with(|x| x.dil.get()).map(|d| d.kod);
+        for (i, dil) in sira().iter().enumerate().filter(|(_, d)| d.kurulu()) {
+            ekle(m, i + 1, dil.ad(), Some(dil.kod) == etkin_dil, false);
+        }
+        ayrac(m);
+        ekle(m, DIL_EKLE, soz("menu_dil_ekle"), false, false);
+        ayrac(m);
+        let _ = AppendMenuW(m, MF_POPUP, a.0 as usize, &HSTRING::from(soz("menu_arayuz")));
+
         let mut r = RECT::default();
         let _ = GetWindowRect(d(h, DIL), &mut r);
-        let s = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTALIGN, r.right, r.bottom + 4, None, h, None).0 as usize;
-        let _ = DestroyMenu(m);
+        let s = TrackPopupMenu(if yalniz_arayuz { a } else { m }, TPM_RETURNCMD | TPM_RIGHTALIGN, r.right, r.bottom + 4, None, h, None).0 as usize;
+        let _ = DestroyMenu(m); // alt menüsüyle birlikte
         match s {
             0 => {}
             DIL_EKLE => gonder(Olay::DilPenceresi),
-            i => gonder(Olay::DilSec(&DILLER[i - 1])),
+            ARAYUZ_EKLE => gonder(Olay::ArayuzEkle),
+            ARAYUZ_KLASOR => gonder(Olay::ArayuzKlasor),
+            i if i >= ARAYUZ_BAS => gonder(Olay::ArayuzSec(arayuzler[i - ARAYUZ_BAS].kim.clone())),
+            i => gonder(Olay::DilSec(sira()[i - 1])),
         }
     }
 }
 
 fn tus_adi(vk: u32, l: LPARAM) -> String {
     match vk {
-        0x20 => "Boşluk".into(),
+        0x20 => soz("bosluk").into(),
         0x30..=0x39 | 0x41..=0x5A => char::from(vk as u8).into(),
         0x70..=0x87 => format!("F{}", vk - 0x6F),
         _ => unsafe {
@@ -501,7 +563,8 @@ fn komut(h: HWND, kim: i32, bildirim: u32) {
     match kim {
         KAYIT => gonder(Olay::KayitDugmesi),
         DOSYA => gonder(Olay::DosyaSec),
-        DIL => dil_menusu(h),
+        DIL => dil_menusu(h, false),
+        ARAYUZ => dil_menusu(h, true),
         G_METIN => p.goster(false),
         G_SRT => p.goster(true),
         KOPYALA => gonder(Olay::Kopyala),
@@ -571,7 +634,7 @@ extern "system" fn islem(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             }
             WM_TIMER => {
                 let _ = KillTimer(Some(h), w.0);
-                yaz(d(h, KOPYALA), "Kopyala");
+                yaz(d(h, KOPYALA), soz("kopyala"));
             }
             WM_KEYDOWN | WM_SYSKEYDOWN if kisayol_seciliyor() => kisayol_tusu(w, l),
             WM_KILLFOCUS if kisayol_seciliyor() && HWND(w.0 as _) != d(h, DEGISTIR) => gonder(Olay::KisayolVazgec),

@@ -1,4 +1,5 @@
 //! Konuşma tanıma motoru. Programın geri kalanı tinyasr'ı yalnızca buradan tanır.
+use crate::arayuz::soz;
 use crate::altyazi;
 use crate::diller::{Dil, GOMULU, Paket};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -41,10 +42,10 @@ impl Kullanim {
         let mut m = if p.ad == GOMULU {
             Models::load(Files { asr: ASR, vad: VAD })
         } else {
-            let b = std::fs::read(p.yol()).map_err(|_| "Dil dosyası bulunamadı. Dili yeniden ekle.")?;
+            let b = std::fs::read(p.yol()).map_err(|_| soz("dil_yok"))?;
             Models::load(Files { asr: &b, vad: VAD })
         }
-        .map_err(|_| "Dil dosyası açılamadı. Dili silip yeniden ekle.")?;
+        .map_err(|_| soz("dil_acilamadi"))?;
         m.set_para(Some(PARAGRAF))?;
         m.set_threads(std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).clamp(1, 4)));
         let m = Arc::new(m);
@@ -214,8 +215,8 @@ pub mod testler {
     #[test]
     fn kurulu_diller_acilir() {
         for d in DILLER.iter().filter(|d| d.kurulu()) {
-            Canli::ac(d).unwrap_or_else(|e| panic!("{}: {e}", d.ad));
-            println!("{}", d.ad);
+            Canli::ac(d).unwrap_or_else(|e| panic!("{}: {e}", d.ad()));
+            println!("{}", d.ad());
         }
     }
 }

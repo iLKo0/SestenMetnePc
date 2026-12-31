@@ -25,6 +25,11 @@ Android'deki SestenMetne'nin Windows karşılığı: her programda konuşarak ya
 - Bir dosyada birden çok dil olabilir: birlikte iner, birlikte silinir. Kullanılan dil silinirse Türkçeye dönülür.
 - Dil iş başlarken sabitlenir; sürerken yapılan seçim sonraki işte geçerlidir. Kendiliğinden algılama yok.
 
+## Arayüz dilleri (sürüm 2.1)
+- Bütün metinler `arayuz/*.json` dosyalarındadır, kodda `soz("anahtar")` ile alınır. Test, kodda kullanılan anahtarlarla dosyaların aynı olduğunu denetler.
+- Kullanıcının dosyaları `%LOCALAPPDATA%\SestenMetne\arayuz` klasöründedir ve aynı adlı hazır dilin önüne geçer. Eksik metin ya da uymayan `{0}` işareti İngilizceye döner.
+- Konuşma dillerinin adları Windows'un ICU verisinden gelir; Türkçesi `diller.rs` içindedir.
+
 ## Pencere ve olaylar (sürüm 2)
 - Pencereler ve iş parçacıkları yalnızca `Olay` bırakır, işi `main.rs` yapar. Haber iletisi iş parçacığına değil baloncuk penceresine gider; böylece menü açıkken de kaybolmaz.
 
@@ -43,6 +48,7 @@ Android'deki SestenMetne'nin Windows karşılığı: her programda konuşarak ya
 | src/ayar.rs | ayarlar, Windows ile başlama |
 | src/pencere.rs | ana pencere |
 | src/dil_penceresi.rs | dil ekleme ve silme |
+| src/arayuz.rs | arayüz dilleri |
 | src/diller.rs | dil listesi, indirme, silme |
 | src/gorunum.rs | renkler, yazı tipleri, düğme çizimi |
 

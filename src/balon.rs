@@ -1,5 +1,6 @@
 //! Sesle yazarken ekranın altında duran baloncuk. Odağı almaz; konuşulan program önde kalır.
 //! Kısayolları ve ikinci kez açılan programın "pencereyi göster" isteğini de bu pencere alır.
+use crate::arayuz::soz;
 use crate::ayar::Kisayol;
 use crate::gorunum::tamponlu;
 use crate::olay::{Olay, UYAN, gonder};
@@ -220,7 +221,7 @@ unsafe fn ciz(dc: HDC, r: RECT, d: &Durum) {
             let _ = RoundRect(dc, k.left, k.top, k.right, k.bottom, o(10), o(10));
             SelectObject(dc, eski);
             let _ = DeleteObject(f.into());
-            yaz("Bitti", k, 15, 600, YAZI, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
+            yaz(soz("bitti"), k, 15, 600, YAZI, DT_SINGLELINE | DT_CENTER | DT_VCENTER);
         }
     }
 }

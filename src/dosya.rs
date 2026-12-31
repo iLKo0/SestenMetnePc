@@ -1,4 +1,5 @@
 //! Ses ve video dosyalarını 16 kHz tek kanala açar: önce Windows'un kendi çözücüleri, olmazsa kuruluysa ffmpeg.
+use crate::arayuz::{soz, sozf};
 use crate::diller::Dil;
 use crate::motor::{Ceviri, HIZ};
 use std::io::Read;
@@ -16,7 +17,6 @@ const ILK_SES: u32 = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
 const HEPSI: u32 = MF_SOURCE_READER_ALL_STREAMS.0 as u32;
 const KAYNAK: u32 = MF_SOURCE_READER_MEDIASOURCE.0 as u32;
 
-const ACILAMADI: &str = "Dosya açılamadı. Geçerli bir ses ya da video dosyası olduğundan emin ol.";
 
 /// Sesi alan işlev: (örnekler, ilerleme 0..1 ya da bilinmiyorsa None). false dönerse okuma durur.
 type Alici<'a> = &'a mut dyn FnMut(&[f32], Option<f32>) -> bool;
@@ -90,7 +90,7 @@ fn opus_ile(yol: &Path, ver: Alici) -> Option<(bool, Result<(), String>)> {
         }
         Ok(())
     })();
-    Some((verildi, r.map_err(|e| format!("Dosyanın bir bölümü okunamadı: {e}"))))
+    Some((verildi, r.map_err(|e| sozf("bir_bolum", &[&e]))))
 }
 
 /// Dönen bool: en az bir parça verildi mi (verildiyse ffmpeg ile baştan başlanmaz).
@@ -142,7 +142,7 @@ fn ffmpeg_ile(yol: &Path, ver: Alici) -> Result<(), String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| "Windows bu dosyayı açamadı. Dosya bozuk değilse ffmpeg kurarak yeniden dene (winget install Gyan.FFmpeg.Essentials).")?;
+        .map_err(|_| soz("ffmpeg"))?;
     let mut cikti = c.stdout.take().unwrap();
     let (mut kalan, mut tampon, mut verildi) = (vec![], vec![0u8; 1 << 16], false);
     loop {
@@ -160,11 +160,11 @@ fn ffmpeg_ile(yol: &Path, ver: Alici) -> Result<(), String> {
         kalan.drain(..tam);
     }
     let _ = c.wait();
-    if verildi { Ok(()) } else { Err(ACILAMADI.into()) }
+    if verildi { Ok(()) } else { Err(soz("dosya_acilamadi").into()) }
 }
 
 pub fn oku(yol: &Path, ver: Alici) -> Result<(), String> {
-    std::fs::File::open(yol).map_err(|_| "Dosya bulunamadı ya da okuma izni yok.")?;
+    std::fs::File::open(yol).map_err(|_| soz("dosya_yok"))?;
     match opus_ile(yol, ver) {
         Some((_, Ok(()))) => return Ok(()),
         Some((true, e)) => return e,
@@ -172,9 +172,9 @@ pub fn oku(yol: &Path, ver: Alici) -> Result<(), String> {
     }
     match windows_ile(yol, ver) {
         (_, Ok(())) => Ok(()),
-        (false, Err(e)) if e.code() == MF_E_INVALIDSTREAMNUMBER => Err("Dosyada ses yok.".into()),
+        (false, Err(e)) if e.code() == MF_E_INVALIDSTREAMNUMBER => Err(soz("ses_yok").into()),
         (false, Err(_)) => ffmpeg_ile(yol, ver),
-        (true, Err(e)) => Err(format!("Dosyanın bir bölümü okunamadı: {}", e.message())),
+        (true, Err(e)) => Err(sozf("bir_bolum", &[&e.message()])),
     }
 }
 
@@ -213,10 +213,10 @@ pub fn cevir(yol: &Path, dil: &'static Dil, dur: &AtomicBool, mut ara: impl FnMu
             let m = c.ver(&pcm);
             ara(&m, ilerleme);
         }
-        let r = okuyan.join().map_err(|_| "Beklenmeyen bir hata oluştu.")?;
+        let r = okuyan.join().map_err(|_| soz("beklenmeyen"))?;
         r?;
         if c.sure() == 0.0 && !dur.load(Ordering::Relaxed) {
-            return Err("Dosyada ses yok.".into());
+            return Err(soz("ses_yok").into());
         }
         let (metin, srt) = c.bitir();
         Ok(Sonuc { metin, srt, sure: c.sure() })

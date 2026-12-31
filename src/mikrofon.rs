@@ -1,4 +1,5 @@
 //! Varsayılan mikrofonu 16 kHz tek kanal okur (WASAPI; dönüştürmeyi Windows yapar).
+use crate::arayuz::{soz, sozf};
 use crate::motor::HIZ;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -19,15 +20,15 @@ pub fn oku(dur: &AtomicBool, ver: &mut dyn FnMut(Vec<f32>)) -> Result<(), String
 fn aciklama(e: &Error) -> String {
     let k = e.code();
     if k == E_ACCESSDENIED {
-        "Mikrofon izni kapalı. Ayarlar > Gizlilik ve güvenlik > Mikrofon bölümünde masaüstü uygulamalarına izin ver.".into()
+        soz("mik_izin").into()
     } else if k == ERROR_NOT_FOUND.to_hresult() {
-        "Mikrofon bulunamadı.".into()
+        soz("mik_yok").into()
     } else if k == AUDCLNT_E_DEVICE_INVALIDATED {
-        "Mikrofonun bağlantısı kesildi.".into()
+        soz("mik_kesildi").into()
     } else if k == AUDCLNT_E_DEVICE_IN_USE {
-        "Mikrofonu başka bir program kullanıyor.".into()
+        soz("mik_mesgul").into()
     } else {
-        format!("Mikrofon açılamadı: {}", e.message())
+        sozf("mik_acilamadi", &[&e.message()])
     }
 }
 

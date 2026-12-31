@@ -1,4 +1,5 @@
 //! Ayarlar (%LOCALAPPDATA%\SestenMetne\ayar.json) ve Windows ile başlama.
+use crate::arayuz::{soz, sozf};
 use crate::diller::{self, Dil};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -49,11 +50,11 @@ impl Kisayol {
         let k = self;
         let islev = (0x70..=0x87).contains(&k.tus);
         if !(0x08..=0xFE).contains(&k.tus) || k.ad.is_empty() {
-            Err("Bu tuş kullanılamıyor.")
+            Err(soz("tus_olmaz"))
         } else if !(k.ctrl || k.alt || k.win || islev) {
-            Err("Ctrl, Alt ya da Windows tuşuyla birlikte bir tuşa bas.")
+            Err(soz("tus_yardimci"))
         } else if k.ctrl && k.alt && !k.shift && !k.win && !islev {
-            Err("Ctrl+Alt, AltGr ile aynıdır; @ ve € gibi harfleri bozar. Başka bir kısayol seç.")
+            Err(soz("tus_altgr"))
         } else {
             Ok(k)
         }
@@ -65,7 +66,7 @@ impl Kisayol {
 
     pub fn yazi(&self) -> String {
         let mut p: Vec<&str> = [(self.ctrl, "Ctrl"), (self.alt, "Alt"), (self.shift, "Shift"), (self.win, "Win")].iter().filter(|x| x.0).map(|x| x.1).collect();
-        p.push(&self.ad);
+        p.push(if self.tus == 0x20 { soz("bosluk") } else { &self.ad });
         p.join("+")
     }
 }
@@ -73,6 +74,8 @@ impl Kisayol {
 pub struct Ayar {
     pub kisayol: Kisayol,
     pub dil: &'static Dil,
+    /// Arayüz dili; None ise Windows'un dili.
+    pub arayuz: Option<String>,
 }
 
 impl Ayar {
@@ -81,11 +84,12 @@ impl Ayar {
         Ayar {
             kisayol: Kisayol::oku(&v["kisayol"]).unwrap_or_default(),
             dil: v["dil"].as_str().and_then(diller::bul).filter(|d| d.kurulu()).unwrap_or_else(diller::turkce),
+            arayuz: v["arayuz"].as_str().map(Into::into),
         }
     }
 
     fn json(&self) -> Value {
-        json!({"kisayol": self.kisayol.json(), "dil": self.dil.kod})
+        json!({"kisayol": self.kisayol.json(), "dil": self.dil.kod, "arayuz": self.arayuz})
     }
 
     pub fn yukle() -> Self {
@@ -96,7 +100,7 @@ impl Ayar {
     pub fn sakla(&self) -> Result<(), String> {
         std::fs::create_dir_all(klasor())
             .and_then(|_| std::fs::write(klasor().join("ayar.json"), self.json().to_string()))
-            .map_err(|e| format!("Ayar saklanamadı: {e}"))
+            .map_err(|e| sozf("ayar_saklanamadi", &[&e]))
     }
 }
 
@@ -135,7 +139,8 @@ mod testler {
         let a = Ayar::oku(&json!({"kisayol": {"ctrl": true, "shift": true, "tus": 0x78, "ad": "F9"}}));
         assert_eq!((a.kisayol.yazi().as_str(), a.dil.kod), ("Ctrl+Shift+F9", "tr"));
         assert_eq!(Ayar::oku(&json!({"dil": "yok"})).dil.kod, "tr");
-        let a = Ayar { kisayol: Kisayol::default(), dil: diller::bul("az").unwrap() };
-        assert_eq!(Ayar::oku(&a.json()).dil.kod, "az");
+        let a = Ayar { kisayol: Kisayol::default(), dil: diller::bul("az").unwrap(), arayuz: Some("de".into()) };
+        let a = Ayar::oku(&a.json());
+        assert_eq!((a.dil.kod, a.arayuz.as_deref()), ("az", Some("de")));
     }
 }

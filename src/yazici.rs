@@ -2,6 +2,7 @@
 //!
 //! Yalnızca o pencere öndeyken yazar. Şifre alanına ve (program yönetici değilken) yönetici
 //! programlara yazmaz. Satır sonu göndermez: mesajlaşma programlarında Enter mesajı yollar.
+use crate::arayuz::soz;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, WPARAM};
@@ -195,10 +196,10 @@ impl Yazan {
 
     fn calis(mut self, al: Receiver<Is>, bildir: &dyn Fn(YaziciOlay)) {
         if yazilamaz(HWND(self.hedef as _)) {
-            return bildir(YaziciOlay::Engel("Bu program yönetici olarak çalışıyor. Buraya yazmak için SestenMetne'yi de yönetici olarak aç."));
+            return bildir(YaziciOlay::Engel(soz("yonetici")));
         }
         if sifre_mi() {
-            return bildir(YaziciOlay::Engel("Şifre alanında sesle yazma kapalı."));
+            return bildir(YaziciOlay::Engel(soz("sifre")));
         }
         self.k.on_bosluk = self.bosluklu && bosluk_gerek(HWND(self.hedef as _));
         loop {

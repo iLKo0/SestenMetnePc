@@ -2,6 +2,7 @@
 //! Ses bilgisayardan çıkmaz; internet yalnızca yeni dil eklerken kullanılır.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod altyazi;
+mod arayuz;
 mod ayar;
 mod balon;
 mod dil_penceresi;
@@ -15,6 +16,7 @@ mod olay;
 mod pencere;
 mod yazici;
 
+use arayuz::{soz, sozf};
 use ayar::{Ayar, Kisayol};
 use balon::Balon;
 use diller::Dil;
@@ -90,7 +92,7 @@ fn ileti(s: &str) {
 
 fn sure(s: f32) -> String {
     let s = s as u32;
-    if s < 60 { format!("{s} sn") } else { format!("{} dk {} sn", s / 60, s % 60) }
+    if s < 60 { sozf("saniye", &[&s]) } else { sozf("dakika", &[&(s / 60), &(s % 60)]) }
 }
 
 fn kaynak() -> Kaynak {
@@ -172,7 +174,7 @@ impl Program {
             Ok(true) => {
                 self.dil_sec(dil);
                 if bos {
-                    self.durum(&format!("{} eklendi ve seçildi.", dil.ad), false);
+                    self.durum(&sozf("dil_eklendi", &[&dil.ad()]), false);
                 }
             }
             Ok(false) => dil_penceresi::degisti(self.ayar.dil, None),
@@ -194,17 +196,42 @@ impl Program {
         dil_penceresi::degisti(self.ayar.dil, r.err().as_deref());
     }
 
+    // --- Arayüz dili ---
+    fn arayuz_sec(&mut self, kim: String) {
+        let Some((ad, eksik)) = arayuz::sec(&kim) else { return };
+        self.ayar.arayuz = Some(kim);
+        let hata = self.ayar.sakla().err();
+        self.pencere.metinleri_yaz(self.ayar.dil);
+        self.ayarlari_goster();
+        dil_penceresi::kapat();
+        self.menuyu_kur();
+        match hata {
+            Some(e) => self.pencere.uyar(&e),
+            None if eksik > 0 => self.durum(&sozf("arayuz_eksik", &[&ad, &eksik]), false),
+            None => self.durum(&sozf("arayuz_secildi", &[&ad]), false),
+        }
+    }
+
+    fn arayuz_ekle(&mut self) {
+        let etkin = self.ayar.arayuz.clone().unwrap_or_else(arayuz::varsayilan);
+        let r = arayuz::yeni_dosya(&etkin).and_then(|y| std::process::Command::new("notepad.exe").arg(&y).spawn().map(|_| y));
+        match r {
+            Ok(y) => self.durum(&sozf("arayuz_yardim", &[&y.file_name().unwrap_or_default().to_string_lossy()]), false),
+            Err(e) => self.pencere.uyar(&sozf("arayuz_olmadi", &[&e])),
+        }
+    }
+
     // --- Tepsi ---
     fn menuyu_kur(&mut self) {
         let Some(t) = &self.tepsi else { return };
         let kur = || -> Result<Menu, tray_icon::menu::Error> {
             let m = |kim: &str, s: &str| MenuItem::with_id(kim, s, true, None);
-            let dil = Submenu::new(format!("Dil: {}", self.ayar.dil.ad), true);
-            for d in diller::DILLER.iter().filter(|d| d.kurulu()) {
-                dil.append(&CheckMenuItem::with_id(format!("dil:{}", d.kod), d.ad, true, d.kod == self.ayar.dil.kod, None))?;
+            let dil = Submenu::new(sozf("dil_dugmesi", &[&self.ayar.dil.ad()]), true);
+            for d in arayuz::sira().iter().filter(|d| d.kurulu()) {
+                dil.append(&CheckMenuItem::with_id(format!("dil:{}", d.kod), d.ad(), true, d.kod == self.ayar.dil.kod, None))?;
             }
-            dil.append_items(&[&PredefinedMenuItem::separator(), &m("diller", "Dil ekle ya da sil…")])?;
-            Menu::with_items(&[&m("ac", "SestenMetne'yi aç"), &dil, &m("tus", "Kısayolu değiştir"), &PredefinedMenuItem::separator(), &m("cik", "Çıkış")])
+            dil.append_items(&[&PredefinedMenuItem::separator(), &m("diller", soz("menu_dil_ekle"))])?;
+            Menu::with_items(&[&m("ac", soz("tepsi_ac")), &dil, &m("arayuz", &format!("{}…", soz("menu_arayuz"))), &m("tus", soz("tepsi_kisayol")), &PredefinedMenuItem::separator(), &m("cik", soz("tepsi_cikis"))])
         };
         if let Ok(m) = kur() {
             t.set_menu(Some(Box::new(m.clone())));
@@ -229,14 +256,14 @@ impl Program {
         match &self.mik {
             Mik::Pencere(d) => {
                 d.bitir();
-                self.pencere.durum(Hal::Bitiyor, "Son cümleler yazılıyor", false);
+                self.pencere.durum(Hal::Bitiyor, soz("son_cumleler"), false);
             }
-            Mik::Dikte { .. } => self.durum("Önce sesle yazmayı bitir.", true),
+            Mik::Dikte { .. } => self.durum(soz("once_dikte"), true),
             Mik::Yok => {
                 let d = self.dinleyici(None);
                 self.mik = Mik::Pencere(d);
-                self.ad = "kayit".into();
-                self.durum(&format!("Dinleniyor ({}), konuşabilirsin", self.is_dili.ad), false);
+                self.ad = soz("kayit_adi").into();
+                self.durum(&sozf("dinleniyor_dil", &[&self.is_dili.ad()]), false);
                 self.pencere.metin("", Some(""));
             }
         }
@@ -248,28 +275,28 @@ impl Program {
             Mik::Dikte { dinleyici, .. } => {
                 if let Some(d) = dinleyici {
                     d.bitir();
-                    self.balon.yaz("Yazılıyor", "", false);
+                    self.balon.yaz(soz("yaziliyor"), "", false);
                 }
             }
-            Mik::Pencere(_) => self.balon.mesaj(unsafe { GetForegroundWindow() }, "Pencerede kayıt sürüyor. Önce onu bitir."),
+            Mik::Pencere(_) => self.balon.mesaj(unsafe { GetForegroundWindow() }, soz("pencerede_kayit")),
             Mik::Yok => {
                 let h = unsafe { GetForegroundWindow() };
                 if h.is_invalid() {
-                    return self.balon.mesaj(h, "Önce yazmak istediğin yere tıkla.");
+                    return self.balon.mesaj(h, soz("once_tikla"));
                 }
                 let d = self.dinleyici(Some(SESSIZLIK));
                 let no = self.no;
                 let y = yazici::basla(h, self.is_dili.bosluklu(), move |o| gonder(Olay::Yazici(no, o)));
                 self.mik = Mik::Dikte { dinleyici: Some(d), yazici: y, hedef: h, uzakta: false };
                 self.balon.esc(true);
-                self.balon.ac(h, "Dinleniyor, konuşabilirsin", &self.ipucu());
+                self.balon.ac(h, soz("konusabilirsin"), &self.ipucu());
             }
         }
     }
 
     fn ipucu(&self) -> String {
-        let dil = if self.is_dili.kod == "tr" { String::new() } else { format!("{}   ", self.is_dili.ad) };
-        format!("{dil}{}: bitir   Esc: durdur", self.ayar.kisayol.yazi())
+        let dil = if self.is_dili.kod == arayuz::kod() { String::new() } else { format!("{}   ", self.is_dili.ad()) };
+        dil + &sozf("ipucu", &[&self.ayar.kisayol.yazi()])
     }
 
     /// Sesle yazmayı kapatır; ileti yoksa baloncuk hemen kaybolur.
@@ -304,7 +331,7 @@ impl Program {
                 match uyari {
                     Some(u) => self.durum(&u, true),
                     None if bos => self.konusma_yok(),
-                    None => self.durum(&format!("{} kayıt yazıya çevrildi", sure(sn)), false),
+                    None => self.durum(&sozf("kayit_cevrildi", &[&sure(sn)]), false),
                 }
             }
             (Mik::Pencere(_), DinleOlay::Hata(e)) => {
@@ -317,17 +344,17 @@ impl Program {
                 let _ = yazici.send(Is::Metin(s.duz));
                 // "Yazılıyor" ve "geri dön" iletilerinin üstüne yazma.
                 if let (Some(g), Some(_), false) = (s.gecici, dinleyici, *uzakta) {
-                    self.balon.yaz(if g.is_empty() { "Dinleniyor" } else { &g }, &ipucu, true);
+                    self.balon.yaz(if g.is_empty() { soz("dinleniyor") } else { &g }, &ipucu, true);
                 }
             }
             (Mik::Dikte { dinleyici, yazici, .. }, DinleOlay::Bitti(s, _, uyari)) => {
                 *dinleyici = None;
                 if s.duz.is_empty() {
-                    return self.dikte_kapat(Some("Konuşma anlaşılamadı."));
+                    return self.dikte_kapat(Some(soz("anlasilamadi")));
                 }
                 let _ = yazici.send(Is::Metin(s.duz));
                 let _ = yazici.send(Is::Bitir);
-                self.balon.yaz(uyari.as_deref().unwrap_or("Yazılıyor"), "", false);
+                self.balon.yaz(uyari.as_deref().unwrap_or(soz("yaziliyor")), "", false);
             }
             (Mik::Dikte { .. }, DinleOlay::Hata(e)) => self.dikte_kapat(Some(&e)),
             (Mik::Yok, _) => {}
@@ -341,19 +368,19 @@ impl Program {
                 let ipucu = self.ipucu();
                 if let Mik::Dikte { uzakta, dinleyici: Some(_), .. } = &mut self.mik {
                     *uzakta = b;
-                    self.balon.yaz(if b { "Yazmak için başladığın pencereye dön" } else { "Dinleniyor" }, &ipucu, true);
+                    self.balon.yaz(if b { soz("pencereye_don") } else { soz("dinleniyor") }, &ipucu, true);
                 }
             }
             YaziciOlay::Bitti => self.dikte_kapat(None),
             YaziciOlay::Kaldi(s) => {
-                let m = if kopyala(&s) { "Kalan metin yazılamadı, panoya kopyalandı. Ctrl+V ile yapıştır." } else { "Kalan metin yazılamadı." };
+                let m = if kopyala(&s) { soz("kalan_panoda") } else { soz("kalan_yazilamadi") };
                 self.dikte_kapat(Some(m));
             }
         }
     }
 
     fn konusma_yok(&self) {
-        self.durum(&format!("Anlaşılır {} konuşma bulunamadı.", self.is_dili.ad), true);
+        self.durum(&sozf("konusma_yok", &[&self.is_dili.ad()]), true);
     }
 
     // --- Dosya ---
@@ -361,8 +388,8 @@ impl Program {
         let h = self.pencere.0.0 as isize;
         std::thread::spawn(move || {
             let f = iletisim(h)
-                .add_filter("Ses ve video", &["mp3", "m4a", "wav", "ogg", "opus", "oga", "flac", "aac", "wma", "amr", "mp4", "mkv", "mov", "avi", "webm", "wmv", "3gp", "m4v"])
-                .add_filter("Tüm dosyalar", &["*"]);
+                .add_filter(soz("ses_ve_video"), &["mp3", "m4a", "wav", "ogg", "opus", "oga", "flac", "aac", "wma", "amr", "mp4", "mkv", "mov", "avi", "webm", "wmv", "3gp", "m4v"])
+                .add_filter(soz("tum_dosyalar"), &["*"]);
             if let Some(y) = f.pick_file() {
                 gonder(Olay::Dosya(y));
             }
@@ -371,7 +398,7 @@ impl Program {
 
     fn dosya_cevir(&mut self, yol: PathBuf) {
         if self.dosya.is_some() || !matches!(self.mik, Mik::Yok) {
-            return self.pencere.uyar("Önce süren işi bitir.");
+            return self.pencere.uyar(soz("once_is"));
         }
         let dur = Arc::new(AtomicBool::new(false));
         self.dosya = Some(dur.clone());
@@ -379,14 +406,14 @@ impl Program {
         self.ad = ad(yol.file_stem());
         self.is_dili = self.ayar.dil;
         let dil = self.is_dili;
-        self.durum(&format!("Çevriliyor ({}): {}", dil.ad, ad(yol.file_name())), false);
+        self.durum(&sozf("cevriliyor", &[&dil.ad(), &ad(yol.file_name())]), false);
         self.pencere.metin("", Some(""));
         std::thread::spawn(move || {
             let bas = Instant::now();
             let cevir = |yol: &Path| {
                 dosya::cevir(yol, dil, &dur, |m, i| gonder(Olay::DosyaAra(m.into(), i)))
             };
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cevir(&yol))).unwrap_or_else(|_| Err("Beklenmeyen bir hata oluştu.".into()));
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cevir(&yol))).unwrap_or_else(|_| Err(soz("beklenmeyen").into()));
             gonder(Olay::DosyaBitti(r, bas.elapsed().as_secs_f32()));
         });
     }
@@ -399,12 +426,12 @@ impl Program {
                 let bos = s.metin.trim().is_empty();
                 self.pencere.metin(&s.metin, Some(&s.srt));
                 if durduruldu {
-                    self.durum("Durduruldu. O ana kadar çevrilen bölüm aşağıda.", false);
+                    self.durum(soz("durduruldu"), false);
                 } else if bos {
                     self.konusma_yok();
                 } else {
-                    let g = format!("{gecen:.1}").replace('.', ",");
-                    self.durum(&format!("{} ses, {g} saniyede çevrildi", sure(s.sure)), false);
+                    let g = format!("{gecen:.1}").replace('.', soz("ondalik"));
+                    self.durum(&sozf("ses_cevrildi", &[&sure(s.sure), &g]), false);
                 }
             }
         }
@@ -414,12 +441,12 @@ impl Program {
         let h = self.pencere.0.0 as isize;
         let (metin, srt) = self.pencere.gorunen();
         let uzanti = if srt { "srt" } else { "txt" };
-        let ad = format!("{}.{uzanti}", if self.ad.is_empty() { "metin" } else { &self.ad });
+        let ad = format!("{}.{uzanti}", if self.ad.is_empty() { soz("metin_adi") } else { &self.ad });
         std::thread::spawn(move || {
-            let Some(yol) = iletisim(h).add_filter(if uzanti == "srt" { "SRT altyazı" } else { "Metin" }, &[uzanti]).set_file_name(ad).save_file() else { return };
+            let Some(yol) = iletisim(h).add_filter(if uzanti == "srt" { soz("srt_altyazi") } else { soz("metin") }, &[uzanti]).set_file_name(ad).save_file() else { return };
             gonder(match std::fs::write(&yol, metin) {
-                Ok(()) => Olay::Bildirim(format!("Kaydedildi: {}", yol.display()), false),
-                Err(e) => Olay::Bildirim(format!("Kaydedilemedi: {e}"), true),
+                Ok(()) => Olay::Bildirim(sozf("kaydedildi", &[&yol.display()]), false),
+                Err(e) => Olay::Bildirim(sozf("kaydedilemedi", &[&e]), true),
             });
         });
     }
@@ -433,7 +460,7 @@ impl Program {
                 self.kisayol_hatasi = self.ayar.sakla().err();
                 return self.ayarlari_goster();
             }
-            Ok(k) => Some(format!("{} başka bir programda kullanılıyor.", k.yazi())),
+            Ok(k) => Some(sozf("kisayol_dolu", &[&k.yazi()])),
         };
         self.kisayol_kur();
         self.kisayol_hatasi = hata;
@@ -441,7 +468,7 @@ impl Program {
     }
 
     fn kisayol_kur(&mut self) {
-        self.kisayol_hatasi = (!self.balon.kisayol(Some(&self.ayar.kisayol))).then(|| format!("{} başka bir programda kullanılıyor. Değiştir'e basıp yeni bir kısayol seç.", self.ayar.kisayol.yazi()));
+        self.kisayol_hatasi = (!self.balon.kisayol(Some(&self.ayar.kisayol))).then(|| sozf("kisayol_dolu_degistir", &[&self.ayar.kisayol.yazi()]));
     }
 
     fn olay(&mut self, o: Olay) {
@@ -469,7 +496,7 @@ impl Program {
             Olay::Kisayol(k) => self.kisayol_degistir(k),
             Olay::Baslangic => {
                 if let Err(e) = ayar::baslangic(!ayar::baslangicta_mi()) {
-                    self.pencere.uyar(&format!("Ayar değiştirilemedi: {e}"));
+                    self.pencere.uyar(&sozf("ayar_degismedi", &[&e]));
                 }
                 self.ayarlari_goster();
             }
@@ -481,6 +508,17 @@ impl Program {
             Olay::DilPenceresi => {
                 self.pencere.ac();
                 dil_penceresi::ac(self.pencere.0, self.ayar.dil);
+            }
+            Olay::ArayuzMenusu => {
+                self.pencere.ac();
+                self.pencere.arayuz_menusu();
+            }
+            Olay::ArayuzSec(k) => self.arayuz_sec(k),
+            Olay::ArayuzEkle => self.arayuz_ekle(),
+            Olay::ArayuzKlasor => {
+                if let Err(e) = arayuz::klasoru_hazirla().and_then(|y| std::process::Command::new("explorer.exe").arg(y).spawn()) {
+                    self.pencere.uyar(&sozf("arayuz_olmadi", &[&e]));
+                }
             }
             Olay::DilIndir(d) => self.dil_indir(d),
             Olay::DilIptal => {
@@ -553,6 +591,7 @@ fn tepsi() -> Result<TrayIcon, Box<dyn std::error::Error>> {
         "cik" => gonder(Olay::Cik),
         "tus" => gonder(Olay::KisayolSec),
         "diller" => gonder(Olay::DilPenceresi),
+        "arayuz" => gonder(Olay::ArayuzMenusu),
         "ac" => gonder(Olay::PencereAc),
         k => {
             if let Some(d) = k.strip_prefix("dil:").and_then(diller::bul) {
@@ -574,6 +613,11 @@ fn tepsi() -> Result<TrayIcon, Box<dyn std::error::Error>> {
 
 fn baslat(gizli: bool) -> windows::core::Result<HWND> {
     gorunum::baslat();
+    let mut ayar = Ayar::yukle();
+    if ayar.arayuz.as_deref().and_then(arayuz::sec).is_none() {
+        ayar.arayuz = None; // seçilmemiş ya da dosyası artık yok: Windows'un dili
+        arayuz::sec(&arayuz::varsayilan());
+    }
     let balon = Balon::kur()?;
     let kuyruk = olay::kur(balon.0);
     let pencere = Pencere::kur()?;
@@ -581,7 +625,6 @@ fn baslat(gizli: bool) -> windows::core::Result<HWND> {
         diller::temizle();
         let _ = std::fs::remove_dir_all(ayar::klasor().join("ekran")); // 1.0'ın tarayıcı önbelleği
     });
-    let ayar = Ayar::yukle();
     let mut p = Program {
         balon,
         pencere,
@@ -600,7 +643,7 @@ fn baslat(gizli: bool) -> windows::core::Result<HWND> {
     p.kisayol_kur();
     p.pencere.dil(p.ayar.dil);
     p.ayarlari_goster();
-    p.durum("Hazır. Konuş ya da dosya seç.", false);
+    p.durum(soz("hazir"), false);
     if !gizli || p.tepsi.is_none() {
         p.pencere.ac();
     } else if let Some(h) = &p.kisayol_hatasi {
@@ -617,7 +660,7 @@ fn main() {
     }
     let pencere = match baslat(gizli) {
         Ok(h) => h,
-        Err(e) => return ileti(&format!("Program başlatılamadı: {e}")),
+        Err(e) => return ileti(&sozf("baslatilamadi", &[&e])),
     };
     let mut m = MSG::default();
     unsafe {

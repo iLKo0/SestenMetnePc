@@ -1,5 +1,6 @@
 //! Mikrofonu dinler ve motora verir. Ana pencere ile sesle yazma ortak kullanır.
 //! Mikrofon, model açılırken de kaydeder; ilk sözler kaybolmaz.
+use crate::arayuz::soz;
 use crate::diller::Dil;
 use crate::mikrofon;
 use crate::motor::{Canli, CanliSonuc, HIZ};
@@ -65,7 +66,7 @@ impl Dinleyici {
                 let (mut son_soz, mut son_an) = (String::new(), Instant::now());
                 loop {
                     // Motor geride kalırsa bekleyenler birleşir.
-                    let ilk = al.recv().map_err(|_| "Kayıt yarıda kesildi.")?;
+                    let ilk = al.recv().map_err(|_| soz("kayit_kesildi"))?;
                     let (mut pcm, mut son) = (vec![], None);
                     for p in std::iter::once(ilk).chain(al.try_iter()) {
                         match p {
@@ -88,7 +89,7 @@ impl Dinleyici {
                                 return Err(h);
                             }
                             if tepe < SESSIZ {
-                                return Err("Mikrofondan ses gelmedi. Mikrofonun açık olduğunu ve Windows'taki mikrofon iznini kontrol et.".into());
+                                return Err(soz("ses_gelmedi").into());
                             }
                         }
                         return Ok(Some(DinleOlay::Bitti(s, ornek as f32 / HIZ as f32, hata)));
@@ -103,7 +104,7 @@ impl Dinleyici {
                     bildir(DinleOlay::Ara(s));
                 }
             };
-            let r = catch_unwind(AssertUnwindSafe(is)).unwrap_or_else(|_| Err("Konuşma tanıma beklenmedik biçimde durdu.".into()));
+            let r = catch_unwind(AssertUnwindSafe(is)).unwrap_or_else(|_| Err(soz("tanima_durdu").into()));
             dur.store(true, Ordering::Relaxed);
             if !iptal.load(Ordering::Relaxed) {
                 match r {

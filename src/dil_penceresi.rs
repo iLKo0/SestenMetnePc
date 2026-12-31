@@ -1,5 +1,6 @@
 //! Dil ekleme ve silme penceresi: bütün dillerin listesi, indirme ilerlemesi.
-use crate::diller::{DILLER, Dil, GOMULU, Paket};
+use crate::arayuz::{soz, sozf, sira};
+use crate::diller::{Dil, GOMULU, Paket};
 use crate::gorunum::{SS_NOPREFIX, Tur, etkin, simge, tamponlu, yaz, yuvarlak};
 use crate::olay::{Olay, gonder};
 use std::cell::Cell;
@@ -51,6 +52,18 @@ pub fn gizle() {
     }
 }
 
+/// Arayüz dili değişti: pencere bir sonraki açılışta yeni metinlerle kurulur.
+pub fn kapat() {
+    let h = H.replace(HWND::default());
+    if !h.is_invalid() {
+        let _ = unsafe { DestroyWindow(h) };
+    }
+}
+
+fn yuzde(o: f32) -> String {
+    sozf("yuzde", &[&format!("{:.0}", o * 100.0)])
+}
+
 fn kur(sahip: HWND) -> windows::core::Result<()> {
     unsafe {
         let m: HINSTANCE = GetModuleHandleW(None)?.into();
@@ -59,18 +72,21 @@ fn kur(sahip: HWND) -> windows::core::Result<()> {
         let mut r = RECT::default();
         let _ = GetWindowRect(sahip, &mut r);
         let (en, boy) = (g.o(480), g.o(600));
-        let h = CreateWindowExW(WS_EX_CONTROLPARENT, w!("SestenMetneDiller"), w!("Diller"), WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, (r.left + r.right - en) / 2, (r.top + r.bottom - boy) / 2, en, boy, Some(sahip), None, Some(m), None)?;
+        let h = CreateWindowExW(WS_EX_CONTROLPARENT, w!("SestenMetneDiller"), &HSTRING::from(soz("diller")), WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, (r.left + r.right - en) / 2, (r.top + r.bottom - boy) / 2, en, boy, Some(sahip), None, Some(m), None)?;
         H.set(h);
         let dugme = BS_OWNERDRAW as u32 | WS_TABSTOP.0;
         let liste = (LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32 | WS_VSCROLL.0 | WS_TABSTOP.0;
-        for (kim, sinif, yazi, bicim) in [(LISTE, w!("LISTBOX"), w!("Diller"), liste), (BILGI, w!("STATIC"), w!(""), SS_NOPREFIX), (EKLE, w!("BUTTON"), w!("Ekle"), dugme), (SIL, w!("BUTTON"), w!("Sil"), dugme)] {
-            CreateWindowExW(WINDOW_EX_STYLE(0), sinif, yazi, WS_CHILD | WS_VISIBLE | WINDOW_STYLE(bicim), 0, 0, 0, 0, Some(h), Some(HMENU(kim as isize as _)), Some(m), None)?;
+        for (kim, sinif, yazi, bicim) in [(LISTE, w!("LISTBOX"), soz("diller"), liste), (BILGI, w!("STATIC"), "", SS_NOPREFIX), (EKLE, w!("BUTTON"), "", dugme), (SIL, w!("BUTTON"), soz("sil"), dugme)] {
+            CreateWindowExW(WINDOW_EX_STYLE(0), sinif, &HSTRING::from(yazi), WS_CHILD | WS_VISIBLE | WINDOW_STYLE(bicim), 0, 0, 0, 0, Some(h), Some(HMENU(kim as isize as _)), Some(m), None)?;
         }
-        for dil in DILLER {
-            SendMessageW(d(LISTE), LB_ADDSTRING, None, Some(LPARAM(HSTRING::from(dil.ad).as_ptr() as isize)));
+        for dil in sira() {
+            SendMessageW(d(LISTE), LB_ADDSTRING, None, Some(LPARAM(HSTRING::from(dil.ad()).as_ptr() as isize)));
         }
-        SendMessageW(d(LISTE), LB_SETCURSEL, Some(WPARAM(0)), None);
         temayi_uygula();
+        // Kullanılan dil seçili ve görünür açılsın.
+        let i = sira().iter().position(|x| ETKIN.get().is_some_and(|e| e.kod == x.kod)).unwrap_or(0);
+        SendMessageW(d(LISTE), LB_SETCURSEL, Some(WPARAM(i)), None);
+        SendMessageW(d(LISTE), LB_SETTOPINDEX, Some(WPARAM(i.saturating_sub(3))), None);
         Ok(())
     }
 }
@@ -116,7 +132,7 @@ pub fn degisti(etkin_dil: &'static Dil, hata: Option<&str>) {
 
 fn secili() -> &'static Dil {
     let i = unsafe { SendMessageW(d(LISTE), LB_GETCURSEL, None, None).0 };
-    &DILLER[i.clamp(0, DILLER.len() as isize - 1) as usize]
+    sira()[i.clamp(0, sira().len() as isize - 1) as usize]
 }
 
 fn yenile(hata: Option<&str>) {
@@ -125,30 +141,30 @@ fn yenile(hata: Option<&str>) {
     }
     let dil = secili();
     let p = dil.paket();
-    let digerleri: Vec<_> = p.dilleri().into_iter().filter(|a| *a != dil.ad).collect();
-    let birlikte = if digerleri.is_empty() { String::new() } else { format!("Aynı dosyada: {}.", digerleri.join(", ")) };
+    let digerleri: Vec<_> = p.dilleri().into_iter().filter(|a| *a != dil.ad()).collect();
+    let birlikte = if digerleri.is_empty() { String::new() } else { sozf("ayni_dosyada", &[&digerleri.join(", ")]) };
     let kurulu = dil.kurulu();
     HATA.set(hata.is_some());
     let bilgi = match (hata, INEN.get()) {
         (Some(h), _) => h.into(),
-        (_, Some((i, o))) => format!("İndiriliyor: {} (%{:.0})", i.dilleri().join(", "), o * 100.0),
-        _ if p.ad == GOMULU => format!("Programla birlikte gelir. {birlikte}"),
-        _ if kurulu => format!("Kurulu, internetsiz çalışır. {birlikte}"),
-        _ => format!("Bir kez indirilir, sonra internetsiz çalışır. {birlikte}"),
+        (_, Some((i, o))) => sozf("indiriliyor", &[&i.dilleri().join(", "), &yuzde(o)]),
+        _ if p.ad == GOMULU => format!("{} {birlikte}", soz("programla_gelir")),
+        _ if kurulu => format!("{} {birlikte}", soz("kurulu_bilgi")),
+        _ => format!("{} {birlikte}", soz("indirilir_bilgi")),
     };
     yaz(d(BILGI), &bilgi);
     let ekle = if INEN.get().is_some() {
-        "İndirmeyi iptal et".into()
+        soz("indirmeyi_iptal").into()
     } else if !kurulu {
-        format!("{} ekle ({} MB)", dil.ad, p.mb())
+        sozf("dil_ekle", &[&dil.ad(), &p.mb()])
     } else if ETKIN.get().is_some_and(|e| e.kod == dil.kod) {
-        "Kullanılıyor".into()
+        soz("kullaniliyor").into()
     } else {
-        format!("{} kullan", dil.ad)
+        sozf("dil_kullan", &[&dil.ad()])
     };
     yaz(d(EKLE), &ekle);
     unsafe {
-        let _ = EnableWindow(d(EKLE), ekle != "Kullanılıyor");
+        let _ = EnableWindow(d(EKLE), ekle != soz("kullaniliyor"));
         let _ = EnableWindow(d(SIL), kurulu && p.ad != GOMULU && INEN.get().is_none());
         for kim in [LISTE, BILGI, EKLE, SIL] {
             let _ = InvalidateRect(Some(d(kim)), None, kim == BILGI);
@@ -170,33 +186,33 @@ fn ekle_dugmesi() {
     }
 }
 
-fn satir(c: &DRAWITEMSTRUCT) {
+fn satir(k: &DRAWITEMSTRUCT) {
     let g = etkin(None);
-    let Some(dil) = DILLER.get(c.itemID as usize) else { return };
+    let Some(dil) = sira().get(k.itemID as usize) else { return };
     let r = g.r;
-    let secili = c.itemState.0 & ODS_SELECTED.0 != 0;
+    let secili = k.itemState.0 & ODS_SELECTED.0 != 0;
     unsafe {
-        FillRect(c.hDC, &c.rcItem, g.yuzey);
+        FillRect(k.hDC, &k.rcItem, g.yuzey);
         if secili {
-            let mut k = c.rcItem;
-            let _ = InflateRect(&mut k, -g.o(4), -g.o(1));
-            yuvarlak(c.hDC, k, g.o(6), Some(crate::gorunum::karistir(r.yuzey, r.vurgu, 0.18)), None);
+            let mut s = k.rcItem;
+            let _ = InflateRect(&mut s, -g.o(4), -g.o(1));
+            yuvarlak(k.hDC, s, g.o(6), Some(crate::gorunum::karistir(r.yuzey, r.vurgu, 0.18)), None);
         }
-        SetBkMode(c.hDC, TRANSPARENT);
-        let eski = SelectObject(c.hDC, g.yazi.into());
+        SetBkMode(k.hDC, TRANSPARENT);
+        let eski = SelectObject(k.hDC, g.yazi.into());
         let etkin_mi = ETKIN.get().is_some_and(|e| e.kod == dil.kod);
         let sag = match INEN.get() {
-            Some((p, i)) if p.ad == dil.paket().ad => format!("%{:.0}", i * 100.0),
-            _ if etkin_mi => "Kullanılıyor".into(),
-            _ if dil.kurulu() => "Kurulu".into(),
-            _ => format!("{} MB", dil.paket().mb()),
+            Some((p, i)) if p.ad == dil.paket().ad => yuzde(i),
+            _ if etkin_mi => soz("kullaniliyor").into(),
+            _ if dil.kurulu() => soz("kurulu").into(),
+            _ => sozf("boyut", &[&dil.paket().mb()]),
         };
-        let mut k = RECT { left: c.rcItem.left + g.o(14), right: c.rcItem.right - g.o(14), ..c.rcItem };
-        SetTextColor(c.hDC, r.yazi);
-        DrawTextW(c.hDC, &mut dil.ad.encode_utf16().collect::<Vec<_>>(), &mut k, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
-        SetTextColor(c.hDC, if dil.kurulu() { r.vurgu } else { r.soluk });
-        DrawTextW(c.hDC, &mut sag.encode_utf16().collect::<Vec<_>>(), &mut k, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
-        SelectObject(c.hDC, eski);
+        let mut y = RECT { left: k.rcItem.left + g.o(14), right: k.rcItem.right - g.o(14), ..k.rcItem };
+        SetTextColor(k.hDC, r.yazi);
+        DrawTextW(k.hDC, &mut dil.ad().encode_utf16().collect::<Vec<_>>(), &mut y, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        SetTextColor(k.hDC, if dil.kurulu() { r.vurgu } else { r.soluk });
+        DrawTextW(k.hDC, &mut sag.encode_utf16().collect::<Vec<_>>(), &mut y, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
+        SelectObject(k.hDC, eski);
     }
 }
 
@@ -256,8 +272,8 @@ extern "system" fn islem(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
 
 fn sil(h: HWND) {
     let p = secili().paket();
-    let s = format!("Şunlar silinecek: {}.\n\nYeniden kullanmak için {} MB indirmen gerekir.", p.dilleri().join(", "), p.mb());
-    if unsafe { MessageBoxW(Some(h), &HSTRING::from(s), w!("Dili sil"), MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) } == IDOK {
+    let s = sozf("silinecek", &[&p.dilleri().join(", "), &p.mb()]);
+    if unsafe { MessageBoxW(Some(h), &HSTRING::from(s), &HSTRING::from(soz("dili_sil")), MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) } == IDOK {
         gonder(Olay::DilSil(p));
     }
 }

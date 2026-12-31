@@ -1,5 +1,6 @@
 //! Diller: hangi dil hangi model dosyasında, indirme ve silme.
 //! Program yalnızca burada, kullanıcı dil eklerken internete çıkar.
+use crate::arayuz::{self, soz, sozf};
 use crate::ayar;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
@@ -15,7 +16,8 @@ pub struct Paket {
 
 pub struct Dil {
     pub kod: &'static str,
-    pub ad: &'static str,
+    /// Türkçe adı; arayüzde `ad()` kullanılır.
+    pub tr: &'static str,
     paket: &'static str,
 }
 
@@ -35,7 +37,7 @@ pub static PAKETLER: &[Paket] = paketler![
     "tg" 36742404, "th-lo" 36804890, "tk" 36778359, "tt-ba" 37754690, "uz" 34192850, "vi" 36794081, "yue" 39728127, "zh" 37248441,
 ];
 
-macro_rules! diller { ($($kod:literal $ad:literal $paket:literal),* $(,)?) => { &[$(Dil { kod: $kod, ad: $ad, paket: $paket }),*] } }
+macro_rules! diller { ($($kod:literal $ad:literal $paket:literal),* $(,)?) => { &[$(Dil { kod: $kod, tr: $ad, paket: $paket }),*] } }
 /// Türkçe başta, gerisi alfabetik.
 pub static DILLER: &[Dil] = diller![
     "tr" "Türkçe" "tr-az",
@@ -119,6 +121,11 @@ pub static DILLER: &[Dil] = diller![
 ];
 
 impl Dil {
+    /// Etkin arayüz dilindeki adı.
+    pub fn ad(&self) -> &'static str {
+        arayuz::dil_adi(self)
+    }
+
     pub fn paket(&self) -> &'static Paket {
         PAKETLER.iter().find(|p| p.ad == self.paket).expect("paket listede")
     }
@@ -148,16 +155,16 @@ impl Paket {
 
     /// Bu dosyayla gelen dillerin adları.
     pub fn dilleri(&self) -> Vec<&'static str> {
-        DILLER.iter().filter(|d| d.paket == self.ad).map(|d| d.ad).collect()
+        DILLER.iter().filter(|d| d.paket == self.ad).map(|d| d.ad()).collect()
     }
 
     pub fn sil(&self) -> Result<(), String> {
-        std::fs::remove_file(self.yol()).map_err(|e| format!("Dil silinemedi: {e}"))
+        std::fs::remove_file(self.yol()).map_err(|e| sozf("dil_silinemedi", &[&e]))
     }
 
     /// Dosyayı indirip açar. `ilerleme` 0..1 alır. İptal edilirse Ok(false).
     pub fn indir(&self, iptal: &AtomicBool, ilerleme: impl Fn(f32)) -> Result<bool, String> {
-        std::fs::create_dir_all(klasor()).map_err(|e| format!("Dil klasörü açılamadı: {e}"))?;
+        std::fs::create_dir_all(klasor()).map_err(|e| sozf("dil_klasoru", &[&e]))?;
         let (gz, acik) = (klasor().join(format!("{}.gz.yarim", self.ad)), klasor().join(format!("{}.yarim", self.ad)));
         let r = self.indir_ac(&gz, &acik, iptal, ilerleme);
         let _ = std::fs::remove_file(&gz);
@@ -166,7 +173,6 @@ impl Paket {
     }
 
     fn indir_ac(&self, gz: &PathBuf, acik: &PathBuf, iptal: &AtomicBool, ilerleme: impl Fn(f32)) -> Result<bool, String> {
-        const AG: &str = "Dil indirilemedi. İnternet bağlantını kontrol edip yeniden dene.";
         let _ = std::fs::remove_file(gz);
         // curl Windows 10 ve sonrasında hazır gelir.
         let curl = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into())).join("System32\\curl.exe");
@@ -179,7 +185,7 @@ impl Paket {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|_| AG)?;
+            .map_err(|_| soz("indirilemedi"))?;
         let durum = loop {
             if iptal.load(Ordering::Relaxed) {
                 let _ = c.kill();
@@ -194,7 +200,7 @@ impl Paket {
             std::thread::sleep(Duration::from_millis(200));
         };
         if !durum.success() {
-            return Err(AG.into());
+            return Err(soz("indirilemedi").into());
         }
         // Bozuk ya da yarım dosya burada, sıkıştırma denetiminde yakalanır.
         let ac = || -> std::io::Result<()> {
@@ -202,7 +208,7 @@ impl Paket {
             std::io::copy(&mut o, &mut std::fs::File::create(acik)?)?;
             std::fs::rename(acik, self.yol())
         };
-        ac().map_err(|e| format!("İndirilen dil açılamadı: {e}"))?;
+        ac().map_err(|e| sozf("indirilen_acilamadi", &[&e]))?;
         Ok(true)
     }
 }
@@ -236,9 +242,9 @@ mod testler {
     #[test]
     fn liste_tutarli() {
         assert_eq!(DILLER.iter().map(|d| d.kod).collect::<HashSet<_>>().len(), DILLER.len());
-        assert_eq!(DILLER.iter().map(|d| d.ad).collect::<HashSet<_>>().len(), DILLER.len());
+        assert_eq!(DILLER.iter().map(|d| d.tr).collect::<HashSet<_>>().len(), DILLER.len());
         for d in DILLER {
-            assert!(d.paket().ad == GOMULU || d.paket().mb() > 25, "{}", d.ad);
+            assert!(d.paket().ad == GOMULU || d.paket().mb() > 25, "{}", d.tr);
         }
         for p in PAKETLER {
             assert!(!p.dilleri().is_empty(), "{}", p.ad);

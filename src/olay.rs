@@ -32,6 +32,10 @@ pub enum Olay {
     Baslangic,
     DilSec(&'static Dil),
     DilPenceresi,
+    ArayuzMenusu,
+    ArayuzSec(String),
+    ArayuzEkle,
+    ArayuzKlasor,
     TemaDegisti,
     // Dil penceresi
     DilIndir(&'static Dil),
