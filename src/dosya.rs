@@ -264,4 +264,16 @@ mod testler {
         let s = cevir(Path::new("target/ornekler/konusma.wav"), turkce(), &AtomicBool::new(true), |_, _| {}).unwrap();
         assert!(s.sure < 6.0);
     }
+
+    /// Hız ölçümü: target/uzun.wav dosyasını çevirir (README'deki sayı).
+    #[test]
+    #[ignore]
+    fn hiz() {
+        for _ in 0..3 {
+            let bas = std::time::Instant::now();
+            let s = cevir(Path::new("target/uzun.wav"), turkce(), &AtomicBool::new(false), |_, _| {}).unwrap();
+            let g = bas.elapsed().as_secs_f32();
+            println!("{:.0} sn ses, {g:.1} sn, {:.0} kat", s.sure, s.sure / g);
+        }
+    }
 }

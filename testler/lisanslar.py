@@ -9,7 +9,8 @@ Hiçbir garanti verilmez. Tam metin LICENSE dosyasındadır.
 
 KULLANILAN BİLEŞENLER
 
-tinyasr, konuşma modelleri (tr-az ve sonradan indirilen diller) ve tinypar: GPL-3.0 veya sonrası
+tinyasr kaynak kodu ve sonradan indirilen dil modelleri: GPL-3.0 veya sonrası
+Türkçe-Azerbaycanca model (tr-az) ve tinypar: Apache-2.0
 https://github.com/dkaraush/tinyasr
 Modeller ağırlıklı olarak YODAS v3 (ESPnet, CC BY 3.0) ile eğitilmiştir: https://huggingface.co/datasets/espnet/yodas3
 
