@@ -45,6 +45,12 @@ pub fn ac(sahip: HWND, etkin_dil: &'static Dil) {
     }
 }
 
+pub fn gizle() {
+    if !H.get().is_invalid() {
+        let _ = unsafe { ShowWindow(H.get(), SW_HIDE) };
+    }
+}
+
 fn kur(sahip: HWND) -> windows::core::Result<()> {
     unsafe {
         let m: HINSTANCE = GetModuleHandleW(None)?.into();

@@ -124,6 +124,7 @@ impl Program {
             self.kayit_dugmesi(); // gizli pencerede mikrofon açık kalmasın
         }
         self.pencere.gizle();
+        dil_penceresi::gizle();
         if pencere::kisayol_seciliyor() {
             self.kisayol_kur();
             self.ayarlari_goster();
@@ -626,6 +627,8 @@ fn main() {
             } else if pencere::kisayol_seciliyor() && matches!(m.message, WM_KEYDOWN | WM_SYSKEYDOWN) {
                 // Tab gezinmesin, Alt+Boşluk pencere menüsünü açmasın.
                 DispatchMessageW(&m);
+                continue;
+            } else if pencere::alan_tusu(pencere, &m) {
                 continue;
             } else if [pencere, dil_penceresi::hwnd()].iter().any(|h| !h.is_invalid() && IsDialogMessageW(*h, &m).as_bool()) {
                 continue;

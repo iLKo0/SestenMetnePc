@@ -305,6 +305,27 @@ pub fn kisayol_seciliyor() -> bool {
     D.with(|x| x.secim.get())
 }
 
+/// Metin kutusunda Esc ve Tab. Windows'un çok satırlı kutusu Esc'te pencereyi kapatmaya
+/// kalkar, Tab'ı da yalnızca gerçek iletişim kutularında işler.
+pub fn alan_tusu(pencere: HWND, m: &MSG) -> bool {
+    if m.message != WM_KEYDOWN || m.hwnd != d(pencere, ALAN) {
+        return false;
+    }
+    unsafe {
+        match VIRTUAL_KEY(m.wParam.0 as u16) {
+            VK_ESCAPE => true,
+            VK_TAB if GetKeyState(VK_CONTROL.0 as i32) >= 0 => {
+                let geri = GetKeyState(VK_SHIFT.0 as i32) < 0;
+                if let Ok(h) = GetNextDlgTabItem(pencere, Some(m.hwnd), geri) {
+                    let _ = SetFocus(Some(h));
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
 struct Yer {
     ilerleme: RECT,
     seviye: RECT,

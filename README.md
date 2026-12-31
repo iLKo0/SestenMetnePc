@@ -1,6 +1,6 @@
 # SestenMetne PC
 
-Windows için internetsiz sesle yazma. Türkçe ve Azerbaycanca hazır gelir, 76 dil daha eklenebilir. Android'deki SestenMetne ile aynı konuşma motorunu kullanır.
+Windows için internetsiz sesle yazma. 73 dili tanır: Türkçe ve Azerbaycanca hazır gelir, ötekiler eklenebilir. Android'deki SestenMetne ile aynı konuşma motorunu kullanır.
 
 ## Kullanım
 - `SestenMetne.exe` tek başına çalışır; kurulum ve ffmpeg gerekmez. İstediğin klasöre taşıyabilirsin.
