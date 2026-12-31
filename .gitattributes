@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.tzf binary
+*.tpar binary
+*.onnx binary
+*.pcm binary
+*.rgba binary
+*.ico binary
+*.png binary

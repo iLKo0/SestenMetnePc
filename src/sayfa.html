@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>SestenMetne</title>
+<style>
+:root { color-scheme: light dark; --zemin: light-dark(#f4f6f5, #151917); --yuzey: light-dark(#fff, #1e2421); --yazi: light-dark(#1b2420, #e6ece9);
+  --soluk: light-dark(#5a6660, #9aa8a1); --cizgi: light-dark(#d3dad6, #37413c); --vurgu: light-dark(#0b6b4f, #5fd0a5); --vurgu-yazi: light-dark(#fff, #0d1a15);
+  --kirmizi: light-dark(#b3261e, #ff8a80); }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; padding: 20px 24px; display: flex; flex-direction: column; gap: 12px; background: var(--zemin); color: var(--yazi); font: 15px/1.5 "Segoe UI", sans-serif; user-select: none; cursor: default; }
+button { font: inherit; color: inherit; min-height: 40px; padding: 0 16px; border: 1px solid var(--cizgi); border-radius: 8px; background: var(--yuzey); }
+button:hover:not(:disabled) { border-color: var(--vurgu); } button:active:not(:disabled) { filter: brightness(.95); }
+button:disabled { opacity: .45; }
+:focus-visible { outline: 2px solid var(--vurgu); outline-offset: 2px; }
+.satir { display: flex; gap: 10px; align-items: center; }
+.satir.iki > button { flex: 1; min-height: 48px; }
+.ana { background: var(--vurgu); color: var(--vurgu-yazi); border-color: var(--vurgu); font-weight: 600; }
+.ana.sur { background: var(--kirmizi); border-color: var(--kirmizi); }
+#durum { flex: 1; color: var(--soluk); overflow-wrap: anywhere; } #durum.hata { color: var(--kirmizi); }
+.ses { width: 110px; height: 8px; border-radius: 4px; background: var(--cizgi); overflow: hidden; visibility: hidden; }
+.ses.acik { visibility: visible; }
+.ses i { display: block; height: 100%; background: var(--vurgu); transform-origin: left; transform: scaleX(0); }
+progress { width: 100%; height: 6px; accent-color: var(--vurgu); visibility: hidden; } progress.acik { visibility: visible; }
+.secim button[aria-pressed=true] { border-color: var(--vurgu); color: var(--vurgu); box-shadow: inset 0 0 0 1px var(--vurgu); }
+.bosluk { flex: 1; }
+textarea { flex: 1; min-height: 120px; width: 100%; padding: 14px; resize: none; font: 16px/1.6 "Segoe UI", sans-serif; color: inherit; border: 1px solid var(--cizgi); border-radius: 8px; background: var(--yuzey); cursor: text; }
+textarea::placeholder { color: var(--soluk); opacity: 1; }
+#gecici { min-height: 24px; max-height: 48px; overflow: hidden; color: var(--soluk); font-style: italic; }
+.ayar { padding-top: 14px; border-top: 1px solid var(--cizgi); flex-wrap: wrap; }
+.ayar b { font-weight: 600; }
+kbd { font: inherit; font-weight: 600; padding: 3px 9px; border: 1px solid var(--cizgi); border-radius: 6px; background: var(--yuzey); }
+.ayar button { min-height: 32px; padding: 0 12px; }
+label { display: flex; gap: 8px; align-items: center; } input { width: 17px; height: 17px; margin: 0; accent-color: var(--vurgu); }
+#ayarhata { color: var(--kirmizi); flex-basis: 100%; } #ayarhata:empty { display: none; }
+</style>
+</head>
+<body>
+  <div class="satir iki">
+    <button class="ana" id="kayit" disabled>Kaydı başlat</button>
+    <button id="dosya" disabled>Dosya seç ya da buraya bırak</button>
+  </div>
+  <div class="satir"><div id="durum" role="status">Hazırlanıyor</div><div class="ses" id="ses"><i></i></div></div>
+  <progress id="ilerleme" max="1" aria-label="Çevirme ilerlemesi"></progress>
+  <div class="satir secim">
+    <button id="g-metin" aria-pressed="true">Metin</button><button id="g-srt" aria-pressed="false">SRT altyazı</button>
+    <span class="bosluk"></span>
+    <button id="kopyala">Kopyala</button><button id="kaydet">Kaydet</button>
+  </div>
+  <textarea id="alan" aria-label="Sonuç" placeholder="Yazı burada görünecek" spellcheck="false"></textarea>
+  <div id="gecici"></div>
+  <div class="satir ayar">
+    <span>Her programda sesle yaz:</span> <kbd id="tus"></kbd> <button id="degistir">Değiştir</button>
+    <span class="bosluk"></span>
+    <label><input type="checkbox" id="baslangic">Windows ile başlat</label>
+    <div id="ayarhata" role="alert"></div>
+  </div>
+<script>
+const $ = id => document.getElementById(id), soyle = o => window.ipc.postMessage(JSON.stringify(o));
+const sonuc = { metin: "", srt: "" };
+let gorunum = "metin", ad = "metin", hal = "bos", secim = false, eskiTus = "";
+
+function goster(g) {
+  gorunum = g;
+  if ($("alan").value !== sonuc[g]) $("alan").value = sonuc[g];
+  $("g-metin").setAttribute("aria-pressed", g === "metin"); $("g-srt").setAttribute("aria-pressed", g === "srt");
+  kilitle();
+}
+function kilitle() {
+  const bos = hal === "bos", dolu = bos && !!(sonuc.metin.trim() || sonuc.srt.trim());
+  $("kayit").textContent = hal === "dosya" ? "Durdur" : hal === "bos" ? "Kaydı başlat" : "Kaydı bitir";
+  $("kayit").classList.toggle("sur", hal === "kayit" || hal === "dosya");
+  $("kayit").disabled = hal === "bitiyor"; $("dosya").disabled = !bos;
+  for (const x of ["g-metin", "g-srt", "kopyala", "kaydet"]) $(x).disabled = !dolu;
+  $("alan").readOnly = !bos;
+  $("ses").classList.toggle("acik", hal === "kayit");
+  $("ilerleme").classList.toggle("acik", hal === "dosya");
+}
+function durum(s, hata) { $("durum").textContent = s; $("durum").className = hata ? "hata" : ""; }
+
+window.al = v => {
+  switch (v.t) {
+    case "durum":
+      if (v.hal === "dosya" && hal !== "dosya") $("ilerleme").removeAttribute("value");
+      hal = v.hal; durum(v.mesaj, v.hata); kilitle(); break;
+    case "uyari": durum(v.mesaj, true); break;
+    case "metin":
+      if (v.ad) ad = v.ad;
+      sonuc.metin = v.metin; if (v.srt != null) sonuc.srt = v.srt;
+      if (v.gecici != null) $("gecici").textContent = v.gecici;
+      goster("metin"); $("alan").scrollTop = $("alan").scrollHeight; break;
+    case "ilerleme": if (v.v == null) $("ilerleme").removeAttribute("value"); else $("ilerleme").value = v.v; break;
+    case "seviye": $("ses").firstChild.style.transform = `scaleX(${Math.min(1, Math.sqrt(v.v * 7))})`; break;
+    case "kopyalandi": $("kopyala").textContent = v.oldu ? "Kopyalandı" : "Kopyalanamadı"; setTimeout(() => $("kopyala").textContent = "Kopyala", 1500); break;
+    case "kisayol-sec": if (!secim) $("degistir").click(); $("degistir").focus(); break;
+    case "ayar": secimBitti(); $("tus").textContent = eskiTus = v.kisayol; $("ayarhata").textContent = v.hata || ""; $("baslangic").checked = v.baslangic; break;
+  }
+};
+
+$("kayit").onclick = () => soyle({ t: hal === "dosya" ? "dur" : "kayit" });
+$("dosya").onclick = () => soyle({ t: "dosya" });
+$("g-metin").onclick = () => goster("metin"); $("g-srt").onclick = () => goster("srt");
+$("alan").oninput = () => { sonuc[gorunum] = $("alan").value; kilitle(); soyle({ t: "duzelt", metin: $("alan").value, srt: gorunum === "srt" }); };
+$("kopyala").onclick = () => soyle({ t: "kopyala", metin: $("alan").value });
+$("kaydet").onclick = () => soyle({ t: "kaydet", metin: $("alan").value, srt: gorunum === "srt", ad: ad === "kayit" ? "kayit-" + new Date().toLocaleString("sv").replace(/[ :]/g, "-") : ad });
+$("baslangic").onchange = e => soyle({ t: "baslangic", acik: e.target.checked });
+
+// --- Kısayol seçimi ---
+function secimBitti() { secim = false; $("degistir").textContent = "Değiştir"; }
+$("degistir").onclick = () => {
+  if (secim) return soyle({ t: "kisayol-vazgec" });
+  secim = true; soyle({ t: "kisayol-sec" });
+  $("degistir").textContent = "Vazgeç"; $("tus").textContent = "Yeni tuşlara bas"; $("ayarhata").textContent = "";
+};
+addEventListener("blur", () => { if (secim) soyle({ t: "kisayol-vazgec" }); });
+const TUS = { " ": "Boşluk", Enter: "Enter", Tab: "Tab", Insert: "Insert", Delete: "Delete", Home: "Home", End: "End", PageUp: "Page Up", PageDown: "Page Down", ArrowUp: "Yukarı", ArrowDown: "Aşağı", ArrowLeft: "Sol", ArrowRight: "Sağ" };
+addEventListener("keydown", e => {
+  if (!secim) { if (e.key === "F5" || (e.ctrlKey && /^[rpfgjuRPFGJU]$/.test(e.key))) e.preventDefault(); return; }
+  e.preventDefault(); e.stopPropagation();
+  if (e.key === "Escape") return soyle({ t: "kisayol-vazgec" });
+  if (["Control", "Shift", "Alt", "AltGraph", "Meta"].includes(e.key)) return;
+  const harf = /^Key(.)$/.exec(e.code) || /^Digit(.)$/.exec(e.code);
+  const ad = TUS[e.key] || (/^F\d+$/.test(e.key) ? e.key : harf && e.keyCode < 91 ? String.fromCharCode(e.keyCode) : e.key.length === 1 ? e.key.toLocaleUpperCase("tr") : "");
+  soyle({ t: "kisayol", ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, win: e.metaKey, tus: e.keyCode, ad });
+}, true);
+addEventListener("contextmenu", e => { if (e.target !== $("alan")) e.preventDefault(); });
+kilitle(); soyle({ t: "hazir" });
+</script>
+</body>
+</html>
